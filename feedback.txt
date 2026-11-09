@@ -1,0 +1,27 @@
+ would suggest considering the kernel
+launch overhead and trying to fuse
+small kernels into one, or using CUDA
+Graphs in your implementation.
+2. For the GEMM baseline, you could
+consider comparing your kernel
+against cuBLAS.
+3. The convergence tolerance is also
+worth reporting in the final report, to
+show the trade-off between accuracy
+and speedup
+
+
+You might also want to measure the
+cost of scan, reduction, and multiple
+Picard rounds. These might be big and
+offset the benefit of batched network
+calls.
+2. You might want to include more
+baselines such as a cuBLAS-based
+implementation for a more
+comprehensive analysis.
+
+I’d suggest
+eventually evaluating a
+large, realistic action
+expert if time allows.

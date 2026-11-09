@@ -1,0 +1,10 @@
+data/
+*.bin
+cuda/baseline
+cuda/roofline
+*.nsys-rep
+*.sqlite
+baseline_*.out
+profile_*.out
+__pycache__/
+main_v0/
