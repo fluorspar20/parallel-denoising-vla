@@ -1,0 +1,12 @@
+# exported weights / reference tensors (regenerate with reference/export.py)
+data/
+# build outputs and profiler reports
+build/
+*.o
+*.nsys-rep
+*.ncu-rep
+*.sqlite
+# slurm logs
+*.out
+__pycache__/
+.venv/
