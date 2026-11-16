@@ -50,6 +50,11 @@ inline const char* precision_name(Precision p) { return p == Precision::FP32 ? "
 
 using bf16 = __nv_bfloat16;
 
+enum class AttnKernel { Flash2, V3A, V3B };
+inline const char* attn_name(AttnKernel a) {
+    return a == AttnKernel::Flash2 ? "flash2" : a == AttnKernel::V3A ? "v3a" : "v3b";
+}
+
 struct LayerWeights {
     DeviceBuffer attn_norm, wq, wk, wv, wo, mlp_norm;
     DeviceBuffer w_gu;      // [D, 2F] = [w_gate | w_up], so gate and up are ONE GEMM
@@ -78,7 +83,12 @@ struct Model {
     DeviceBuffer rope_cos, rope_sin;   // [H, HD/2]
     Precision prec = Precision::FP32;   // which GEMM path forward() takes
     bool fuse_qkv = true;               // q, k, v in one GEMM (false: three GEMMs, for ablation)
-    bool attn_v3a = true;               // attention v3a (split keys + merge); false: flash2
+    // Attention kernel: attn_small for W < attn_large_from_W, attn_large from there on.
+    // Defaults: v3a for one/few steps (needs many blocks), v3b for stacked calls
+    // (needs less shared-memory traffic). Set both equal to compare kernels.
+    AttnKernel attn_small = AttnKernel::V3A;
+    AttnKernel attn_large = AttnKernel::V3B;
+    int attn_large_from_W = 4;
     cublasHandle_t cublas = nullptr;
     // cuBLAS scratch space we own, so cuBLAS never allocates memory itself while a
     // CUDA Graph is being captured (allocations are not allowed during capture).
@@ -198,7 +208,8 @@ struct Workspace {
     static size_t attn_scratch(const ModelConfig& c, int max_W) {
         size_t n = 1;
         for (int W = 1; W <= max_W; ++W)
-            n = std::max(n, attn_v3a_workspace_floats(W, c.H, c.NH, c.HD, c.P));
+            n = std::max({n, attn_v3a_workspace_floats(W, c.H, c.NH, c.HD, c.P),
+                          attn_v3b_workspace_floats(W, c.H, c.NH, c.HD, c.P)});
         return n;
     }
     size_t rows(const ModelConfig& c) const { return size_t(max_W) * c.H; }
@@ -265,14 +276,22 @@ inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb
             ldq = c.QD();  ldkv = c.HD;
         }
         rope_qk_ld(q, ldq, k, ldkv, m.rope_cos.ptr, m.rope_sin.ptr, rows, c.NH, c.HD, c.H, s);
-        if (m.attn_v3a)
-            attention_v3a_ld(q, ldq, k, v, ldkv, m.prefix_k.ptr + l * layer_pre,
-                             m.prefix_v.ptr + l * layer_pre, ws.att.ptr, ws.attn_part.ptr, W, c.H,
-                             c.NH, c.HD, c.P, s);
-        else
-            attention_flash2_ld(q, ldq, k, v, ldkv, m.prefix_k.ptr + l * layer_pre,
-                                m.prefix_v.ptr + l * layer_pre, ws.att.ptr, W, c.H, c.NH, c.HD,
-                                c.P, s);
+        const float* lpk = m.prefix_k.ptr + l * layer_pre;
+        const float* lpv = m.prefix_v.ptr + l * layer_pre;
+        switch (W < m.attn_large_from_W ? m.attn_small : m.attn_large) {
+            case AttnKernel::Flash2:
+                attention_flash2_ld(q, ldq, k, v, ldkv, lpk, lpv, ws.att.ptr, W, c.H, c.NH, c.HD,
+                                    c.P, s);
+                break;
+            case AttnKernel::V3A:
+                attention_v3a_ld(q, ldq, k, v, ldkv, lpk, lpv, ws.att.ptr, ws.attn_part.ptr, W,
+                                 c.H, c.NH, c.HD, c.P, s);
+                break;
+            case AttnKernel::V3B:
+                attention_v3b_ld(q, ldq, k, v, ldkv, lpk, lpv, ws.att.ptr, ws.attn_part.ptr, W,
+                                 c.H, c.NH, c.HD, c.P, s);
+                break;
+        }
         if (h16) convert(ws.att.ptr, ws.att_h.ptr, size_t(rows) * c.QD(), s);       // -> bf16
         gemm(ws.att.ptr, ws.att_h.ptr, w.wo, w.wo_h, ws.x.ptr, c.D, c.QD(), 1.f);     // x += o @ wo
         // ---- MLP (GeGLU) ----
