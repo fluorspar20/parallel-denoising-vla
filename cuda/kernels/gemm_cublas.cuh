@@ -20,9 +20,10 @@
 //     C^T[N,M] = B^T[N,K] @ A^T[K,M]
 // i.e. pass B first, A second, and swap M and N. No data is moved.
 // cublasSgemm with default math mode is plain fp32 (no TF32 tensor cores).
+// beta = 0: C = A @ B.   beta = 1: C += A @ B (used for residual adds, x += o @ wo).
 inline void gemm_cublas(cublasHandle_t handle, const float* A, const float* B, float* C,
-                        int M, int N, int K) {
-    const float alpha = 1.f, beta = 0.f;
+                        int M, int N, int K, float beta = 0.f) {
+    const float alpha = 1.f;
     CUBLAS_CHECK(cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N,
                              N, M, K,
                              &alpha, B, N,   // "A" for cuBLAS: B^T, leading dim N
