@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
                       size_t(c.d) * n, kTol).ok;
     }
 
-    std::printf("\n[4] timing (fp32, cuBLAS GEMMs, flash2 attention, no CUDA Graphs)\n");
+    std::printf("\n[4] timing (fp32, cuBLAS GEMMs, model-default attention, no CUDA Graphs)\n");
     const double dram_gbs = 300.0;   // measured on the regular card (test_gemm [2])
     const double floor_us = m.weight_bytes() / (dram_gbs * 1e9) * 1e6;
     std::printf("  launches per call: ~%d | reading the weights once at %.0f GB/s: >= %.0f us\n",
