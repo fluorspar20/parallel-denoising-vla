@@ -26,6 +26,12 @@ if ! command -v nsys >/dev/null; then
 fi
 nsys --version
 
+# nsys keeps scratch files in $TMPDIR/nvidia. On shared nodes /tmp/nvidia often
+# already exists and belongs to another user ("Permission denied"), so use a
+# directory of our own.
+export TMPDIR="/tmp/${USER}"
+mkdir -p "$TMPDIR"
+
 DATA=${1:-data/small}
 W=${2:-1}
 ITERS=20
