@@ -4,6 +4,8 @@ data/
 build/
 *.o
 *.nsys-rep
+*.qdrep
+prof/
 *.ncu-rep
 *.sqlite
 # slurm logs
