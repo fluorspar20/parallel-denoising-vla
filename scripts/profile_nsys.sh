@@ -79,8 +79,11 @@ for prec in $PRECS; do
         #  pipefail + set -e that silently ended the script here.)
         rep="prof/$name.nsys-rep"
         [[ -f "$rep" ]] || rep="prof/$name.qdrep"     # older nsys versions
-        nsys stats --force-export=true --format csv --report cuda_gpu_kern_sum \
-            --report cuda_api_sum --output "prof/$name" "$rep" > /dev/null
+        # nsys stats silently keeps existing CSVs unless told to overwrite, so
+        # delete the old ones first and force it, or we would print stale tables.
+        rm -f "prof/${name}"_*.csv
+        nsys stats --force-export=true --force-overwrite=true --format csv \
+            --report cuda_gpu_kern_sum --report cuda_api_sum --output "prof/$name" "$rep" > /dev/null
         echo "-- GPU time per kernel (per call) --"
         kern_table "prof/${name}_cuda_gpu_kern_sum.csv"
         echo "-- CPU time per CUDA API call (all ${ITERS} calls) --"
