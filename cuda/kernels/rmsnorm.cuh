@@ -7,6 +7,7 @@
 #pragma once
 
 #include "common.cuh"
+#include "kernels/convert.cuh"
 #include "kernels/reduce.cuh"
 
 constexpr int kNormThreads = 256;
@@ -56,10 +57,13 @@ inline void rmsnorm_smem(const float* x, const float* w, float* y, int rows, int
 // ---------------------------------------------------------------------------
 // Version 2: warp-shuffle reduction via block_reduce_sum. The one we use.
 // ---------------------------------------------------------------------------
+// OutT = float, or __nv_bfloat16 when the next step is a bf16 GEMM (the math is
+// still fp32; only the final store rounds to bf16, so no separate convert kernel).
+template <class OutT>
 __global__ void rmsnorm_kernel(const float* __restrict__ x, const float* __restrict__ w,
-                               float* __restrict__ y, int D, float eps) {
+                               OutT* __restrict__ y, int D, float eps) {
     const float* xr = x + size_t(blockIdx.x) * D;
-    float* yr = y + size_t(blockIdx.x) * D;
+    OutT* yr = y + size_t(blockIdx.x) * D;
 
     float sum = 0.f;
     for (int i = threadIdx.x; i < D; i += blockDim.x) {
@@ -70,12 +74,18 @@ __global__ void rmsnorm_kernel(const float* __restrict__ x, const float* __restr
 
     const float inv_rms = rsqrtf(sum / D + eps);
     for (int i = threadIdx.x; i < D; i += blockDim.x) {
-        yr[i] = xr[i] * inv_rms * (1.f + w[i]);
+        store_as(yr + i, xr[i] * inv_rms * (1.f + w[i]));
     }
 }
 
 inline void rmsnorm(const float* x, const float* w, float* y, int rows, int D, float eps,
                     cudaStream_t stream = 0) {
-    rmsnorm_kernel<<<rows, kNormThreads, 0, stream>>>(x, w, y, D, eps);
+    rmsnorm_kernel<float><<<rows, kNormThreads, 0, stream>>>(x, w, y, D, eps);
+    CUDA_CHECK_LAUNCH();
+}
+
+inline void rmsnorm(const float* x, const float* w, __nv_bfloat16* y, int rows, int D, float eps,
+                    cudaStream_t stream = 0) {
+    rmsnorm_kernel<__nv_bfloat16><<<rows, kNormThreads, 0, stream>>>(x, w, y, D, eps);
     CUDA_CHECK_LAUNCH();
 }

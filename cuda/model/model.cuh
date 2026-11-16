@@ -18,6 +18,7 @@
 #include "common.cuh"
 #include "kernels/attention.cuh"
 #include "kernels/axpy.cuh"
+#include "kernels/convert.cuh"
 #include "kernels/elementwise.cuh"
 #include "kernels/geglu.cuh"
 #include "kernels/gemm_cublas.cuh"
@@ -37,11 +38,31 @@ struct ModelConfig {
     }
 };
 
+// Precision of the 48 per-layer GEMMs (the 4 small embedding/output GEMMs,
+// norms, attention and the residual stream x always stay fp32).
+//   FP32: plain fp32 cuBLAS (no tensor cores).
+//   BF16: bf16 weights AND bf16 GEMM inputs, fp32 accumulation and fp32 output,
+//         on tensor cores. RMSNorm and GeGLU write their outputs directly in
+//         bf16; attention's output is converted by a separate small kernel.
+enum class Precision { FP32, BF16 };
+
+inline const char* precision_name(Precision p) { return p == Precision::FP32 ? "fp32" : "bf16"; }
+
+using bf16 = __nv_bfloat16;
+
 struct LayerWeights {
     DeviceBuffer attn_norm, wq, wk, wv, wo, mlp_norm;
     DeviceBuffer w_gu;      // [D, 2F] = [w_gate | w_up], so gate and up are ONE GEMM
     DeviceBuffer w_down;
+    // bf16 copies of the GEMM weights (rounded to nearest, like torch's .bfloat16())
+    DeviceArray<bf16> wq_h, wk_h, wv_h, wo_h, w_gu_h, w_down_h;
 };
+
+inline DeviceArray<bf16> to_bf16(const DeviceBuffer& src) {
+    DeviceArray<bf16> out(src.n);
+    convert(src.ptr, out.ptr, src.n);
+    return out;
+}
 
 struct Model {
     ModelConfig c;
@@ -52,6 +73,7 @@ struct Model {
     DeviceBuffer prefix_k, prefix_v;   // [L, P, HD]
     DeviceBuffer time_emb;             // [d, D]
     DeviceBuffer rope_cos, rope_sin;   // [H, HD/2]
+    Precision prec = Precision::FP32;   // which GEMM path forward() takes
     cublasHandle_t cublas = nullptr;
     // cuBLAS scratch space we own, so cuBLAS never allocates memory itself while a
     // CUDA Graph is being captured (allocations are not allowed during capture).
@@ -74,6 +96,12 @@ struct Model {
             w.w_gu = DeviceBuffer(concat_cols(ds.load(pre + "w_gate").data,
                                               ds.load(pre + "w_up").data, c.D, c.F));
             w.w_down = up(pre + "w_down");
+            w.wq_h = to_bf16(w.wq);
+            w.wk_h = to_bf16(w.wk);
+            w.wv_h = to_bf16(w.wv);
+            w.wo_h = to_bf16(w.wo);
+            w.w_gu_h = to_bf16(w.w_gu);
+            w.w_down_h = to_bf16(w.w_down);
             layers.push_back(std::move(w));
         }
         final_norm = up("final_norm");
@@ -103,6 +131,15 @@ struct Model {
         return n * sizeof(float);
     }
 
+    // Bytes of weights one forward() call reads in precision p (the per-layer
+    // GEMM weights are 2 bytes each in bf16; everything else stays 4 bytes).
+    size_t weight_bytes_read(Precision p) const {
+        if (p == Precision::FP32) return weight_bytes();
+        size_t gemm = 0;
+        for (const auto& w : layers) gemm += w.wq.n + w.wk.n + w.wv.n + w.wo.n + w.w_gu.n + w.w_down.n;
+        return weight_bytes() - gemm * (sizeof(float) - sizeof(bf16));
+    }
+
     // [D, F] and [D, F] -> [D, 2F]: row i = [a row i | b row i]
     static std::vector<float> concat_cols(const std::vector<float>& a, const std::vector<float>& b,
                                           int D, int F) {
@@ -121,11 +158,13 @@ struct Model {
 struct Workspace {
     int max_W;
     DeviceBuffer x, xn, h, h2, q, k, v, att, gu, act;
+    DeviceArray<bf16> xn_h, att_h, act_h;   // bf16 GEMM inputs (BF16 path only)
     Workspace(const ModelConfig& c, int max_W_)
         : max_W(max_W_),
           x(rows(c) * c.D), xn(rows(c) * c.D), h(rows(c) * c.D), h2(rows(c) * 2 * c.D),
           q(rows(c) * c.QD()), k(rows(c) * c.HD), v(rows(c) * c.HD), att(rows(c) * c.QD()),
-          gu(rows(c) * 2 * c.F), act(rows(c) * c.F) {}
+          gu(rows(c) * 2 * c.F), act(rows(c) * c.F),
+          xn_h(rows(c) * c.D), att_h(rows(c) * c.QD()), act_h(rows(c) * c.F) {}
     size_t rows(const ModelConfig& c) const { return size_t(max_W) * c.H; }
 };
 
@@ -157,7 +196,34 @@ inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb
     bias_act(ws.x.ptr, m.time_out_b.ptr, rows, c.D, Act::None, s);
     if (trace) trace("embed", ws.x.ptr, size_t(rows) * c.D);
 
-    for (int l = 0; l < c.L; ++l) {
+    const size_t layer_pre = size_t(c.P) * c.HD;
+    for (int l = 0; l < c.L && m.prec == Precision::BF16; ++l) {
+        const LayerWeights& w = m.layers[l];
+        // Same layer as the fp32 loop below; GEMM inputs and weights in bf16.
+        // gemm_bf16(A, B, C, M, N, K, beta): C (fp32) = A @ B (+ C if beta = 1)
+        auto gemm_bf16 = [&](const bf16* A, const bf16* B, float* C, int M, int N, int K,
+                             float beta) {
+            gemm_cublas_ex(hb, A, B, C, M, N, K, CUDA_R_16BF, CUBLAS_COMPUTE_32F, beta);
+        };
+        // ---- attention ----
+        rmsnorm(ws.x.ptr, w.attn_norm.ptr, ws.xn_h.ptr, rows, c.D, c.eps, s);      // -> bf16
+        gemm_bf16(ws.xn_h.ptr, w.wq_h.ptr, ws.q.ptr, rows, c.QD(), c.D, 0.f);
+        gemm_bf16(ws.xn_h.ptr, w.wk_h.ptr, ws.k.ptr, rows, c.HD, c.D, 0.f);
+        gemm_bf16(ws.xn_h.ptr, w.wv_h.ptr, ws.v.ptr, rows, c.HD, c.D, 0.f);
+        rope_qk(ws.q.ptr, ws.k.ptr, m.rope_cos.ptr, m.rope_sin.ptr, rows, c.NH, c.HD, c.H, s);
+        attention_flash2(ws.q.ptr, ws.k.ptr, ws.v.ptr, m.prefix_k.ptr + l * layer_pre,
+                         m.prefix_v.ptr + l * layer_pre, ws.att.ptr, W, c.H, c.NH, c.HD, c.P, s);
+        convert(ws.att.ptr, ws.att_h.ptr, size_t(rows) * c.QD(), s);              // -> bf16
+        gemm_bf16(ws.att_h.ptr, w.wo_h.ptr, ws.x.ptr, rows, c.D, c.QD(), 1.f);     // x += o @ wo
+        // ---- MLP (GeGLU) ----
+        rmsnorm(ws.x.ptr, w.mlp_norm.ptr, ws.xn_h.ptr, rows, c.D, c.eps, s);       // -> bf16
+        gemm_bf16(ws.xn_h.ptr, w.w_gu_h.ptr, ws.gu.ptr, rows, 2 * c.F, c.D, 0.f);
+        geglu(ws.gu.ptr, ws.gu.ptr + c.F, 2 * c.F, ws.act_h.ptr, rows, c.F, s);    // -> bf16
+        gemm_bf16(ws.act_h.ptr, w.w_down_h.ptr, ws.x.ptr, rows, c.D, c.F, 1.f);    // x += ...
+        if (trace) trace("layer" + std::to_string(l) + ".out", ws.x.ptr, size_t(rows) * c.D);
+    }
+
+    for (int l = 0; l < c.L && m.prec == Precision::FP32; ++l) {
         const LayerWeights& w = m.layers[l];
         // ---- attention ----
         rmsnorm(ws.x.ptr, w.attn_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
