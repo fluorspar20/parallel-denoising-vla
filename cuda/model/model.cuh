@@ -53,6 +53,9 @@ struct Model {
     DeviceBuffer time_emb;             // [d, D]
     DeviceBuffer rope_cos, rope_sin;   // [H, HD/2]
     cublasHandle_t cublas = nullptr;
+    // cuBLAS scratch space we own, so cuBLAS never allocates memory itself while a
+    // CUDA Graph is being captured (allocations are not allowed during capture).
+    DeviceArray<char> cublas_ws;
 
     explicit Model(const Dataset& ds) : c(ModelConfig::from(ds)) {
         auto up = [&](const std::string& name) { return DeviceBuffer(ds.load(name).data); };
@@ -82,6 +85,8 @@ struct Model {
         rope_cos = up("rope_cos");
         rope_sin = up("rope_sin");
         CUBLAS_CHECK(cublasCreate(&cublas));
+        cublas_ws = DeviceArray<char>(size_t(32) << 20);   // 32 MiB, NVIDIA's suggested upper size
+        CUBLAS_CHECK(cublasSetWorkspace(cublas, cublas_ws.ptr, cublas_ws.n));
     }
     ~Model() {
         if (cublas) cublasDestroy(cublas);
@@ -129,8 +134,10 @@ using TraceFn = std::function<void(const std::string& name, const float* dev, si
 
 // One network call for W stacked steps. temb points at W consecutive rows of
 // the time-embedding table (step s of the stack uses temb row s).
+// Everything is issued on `stream` (cuBLAS too), so the call can be captured
+// into a CUDA Graph. `trace` copies to the host, so it must be empty while capturing.
 inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb, float* v_out,
-                    int W, const TraceFn& trace = nullptr) {
+                    int W, const TraceFn& trace = nullptr, cudaStream_t s = 0) {
     const ModelConfig& c = m.c;
     if (W > ws.max_W) {
         std::fprintf(stderr, "forward: W=%d > workspace max_W=%d\n", W, ws.max_W);
@@ -138,40 +145,41 @@ inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb
     }
     const int rows = W * c.H;
     cublasHandle_t hb = m.cublas;
+    CUBLAS_CHECK(cublasSetStream(hb, s));
 
     // ---- embedding: x = time_mlp_out(silu(time_mlp_in([action_in(x_t) | temb]))) ----
     gemm_cublas(hb, x_t, m.action_in_w.ptr, ws.h.ptr, rows, c.D, c.A);       // a = x_t @ W + b
-    bias_act(ws.h.ptr, m.action_in_b.ptr, rows, c.D, Act::None);
-    concat_temb(ws.h.ptr, temb, ws.h2.ptr, rows, c.H, c.D);                  // [a | temb]
+    bias_act(ws.h.ptr, m.action_in_b.ptr, rows, c.D, Act::None, s);
+    concat_temb(ws.h.ptr, temb, ws.h2.ptr, rows, c.H, c.D, s);               // [a | temb]
     gemm_cublas(hb, ws.h2.ptr, m.time_in_w.ptr, ws.h.ptr, rows, c.D, 2 * c.D);
-    bias_act(ws.h.ptr, m.time_in_b.ptr, rows, c.D, Act::Silu);
+    bias_act(ws.h.ptr, m.time_in_b.ptr, rows, c.D, Act::Silu, s);
     gemm_cublas(hb, ws.h.ptr, m.time_out_w.ptr, ws.x.ptr, rows, c.D, c.D);
-    bias_act(ws.x.ptr, m.time_out_b.ptr, rows, c.D, Act::None);
+    bias_act(ws.x.ptr, m.time_out_b.ptr, rows, c.D, Act::None, s);
     if (trace) trace("embed", ws.x.ptr, size_t(rows) * c.D);
 
     for (int l = 0; l < c.L; ++l) {
         const LayerWeights& w = m.layers[l];
         // ---- attention ----
-        rmsnorm(ws.x.ptr, w.attn_norm.ptr, ws.xn.ptr, rows, c.D, c.eps);
+        rmsnorm(ws.x.ptr, w.attn_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
         gemm_cublas(hb, ws.xn.ptr, w.wq.ptr, ws.q.ptr, rows, c.QD(), c.D);
         gemm_cublas(hb, ws.xn.ptr, w.wk.ptr, ws.k.ptr, rows, c.HD, c.D);
         gemm_cublas(hb, ws.xn.ptr, w.wv.ptr, ws.v.ptr, rows, c.HD, c.D);
-        rope_qk(ws.q.ptr, ws.k.ptr, m.rope_cos.ptr, m.rope_sin.ptr, rows, c.NH, c.HD, c.H);
+        rope_qk(ws.q.ptr, ws.k.ptr, m.rope_cos.ptr, m.rope_sin.ptr, rows, c.NH, c.HD, c.H, s);
         const size_t pre = size_t(l) * c.P * c.HD;
         attention_flash2(ws.q.ptr, ws.k.ptr, ws.v.ptr, m.prefix_k.ptr + pre, m.prefix_v.ptr + pre,
-                         ws.att.ptr, W, c.H, c.NH, c.HD, c.P);
+                         ws.att.ptr, W, c.H, c.NH, c.HD, c.P, s);
         gemm_cublas(hb, ws.att.ptr, w.wo.ptr, ws.x.ptr, rows, c.D, c.QD(), 1.f);   // x += o @ wo
         // ---- MLP (GeGLU) ----
-        rmsnorm(ws.x.ptr, w.mlp_norm.ptr, ws.xn.ptr, rows, c.D, c.eps);
+        rmsnorm(ws.x.ptr, w.mlp_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
         gemm_cublas(hb, ws.xn.ptr, w.w_gu.ptr, ws.gu.ptr, rows, 2 * c.F, c.D);    // [gate | up]
-        geglu(ws.gu.ptr, ws.gu.ptr + c.F, 2 * c.F, ws.act.ptr, rows, c.F);
+        geglu(ws.gu.ptr, ws.gu.ptr + c.F, 2 * c.F, ws.act.ptr, rows, c.F, s);
         gemm_cublas(hb, ws.act.ptr, w.w_down.ptr, ws.x.ptr, rows, c.D, c.F, 1.f); // x += ...
         if (trace) trace("layer" + std::to_string(l) + ".out", ws.x.ptr, size_t(rows) * c.D);
     }
 
-    rmsnorm(ws.x.ptr, m.final_norm.ptr, ws.xn.ptr, rows, c.D, c.eps);
+    rmsnorm(ws.x.ptr, m.final_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
     gemm_cublas(hb, ws.xn.ptr, m.action_out_w.ptr, v_out, rows, c.A, c.D);
-    bias_act(v_out, m.action_out_b.ptr, rows, c.A, Act::None);
+    bias_act(v_out, m.action_out_b.ptr, rows, c.A, Act::None, s);
     if (trace) trace("velocity", v_out, size_t(rows) * c.A);
 }
 
@@ -182,15 +190,55 @@ inline int launches_per_forward(const ModelConfig& c) { return 7 + 11 * c.L + 3;
 // Sequential Euler sampler (reference/sampler.py):
 //   x_{k+1} = x_k + dt * f(x_k, t_k),  dt = -1/d
 // xs: [d+1, H, A] with xs[0] = noise already on the device; vs: [d, H, A].
-inline void sample_euler(Model& m, Workspace& ws, float* xs, float* vs) {
+inline void sample_euler(Model& m, Workspace& ws, float* xs, float* vs, cudaStream_t s = 0) {
     const ModelConfig& c = m.c;
     const int n = c.H * c.A;
     const float dt = -1.f / float(c.d);
     for (int k = 0; k < c.d; ++k) {
         float* xk = xs + size_t(k) * n;
         float* vk = vs + size_t(k) * n;
-        forward(m, ws, xk, m.time_emb.ptr + size_t(k) * c.D, vk, 1);
-        CUDA_CHECK(cudaMemcpyAsync(xk + n, xk, n * sizeof(float), cudaMemcpyDeviceToDevice));
-        axpy(xk + n, vk, dt, n);                                     // x_{k+1} = x_k + dt * v_k
+        forward(m, ws, xk, m.time_emb.ptr + size_t(k) * c.D, vk, 1, nullptr, s);
+        CUDA_CHECK(cudaMemcpyAsync(xk + n, xk, n * sizeof(float), cudaMemcpyDeviceToDevice, s));
+        axpy(xk + n, vk, dt, n, s);                                  // x_{k+1} = x_k + dt * v_k
     }
 }
+
+// ---------------------------------------------------------------------------
+// CUDA Graphs.
+// Normally the CPU issues ~98 launches per call, one at a time, and each costs
+// a few microseconds of CPU work; when kernels are short the GPU waits for the
+// CPU. A graph RECORDS the whole sequence once (capture), then REPLAYS it with
+// a single CPU call: the GPU gets all the work up front.
+// Catch: a graph replays the exact same kernels with the exact same pointers
+// and sizes, so inputs must sit in fixed buffers and W is fixed per graph.
+// ---------------------------------------------------------------------------
+class CudaGraph {
+public:
+    CudaGraph() = default;
+    ~CudaGraph() {
+        if (exec_) cudaGraphExecDestroy(exec_);
+    }
+    CudaGraph(const CudaGraph&) = delete;
+    CudaGraph& operator=(const CudaGraph&) = delete;
+
+    // Record everything `issue` launches on stream s (nothing actually runs yet).
+    template <class Issue>
+    void capture(cudaStream_t s, Issue&& issue) {
+        if (exec_) cudaGraphExecDestroy(exec_);
+        cudaGraph_t g;
+        CUDA_CHECK(cudaStreamBeginCapture(s, cudaStreamCaptureModeThreadLocal));
+        issue();
+        CUDA_CHECK(cudaStreamEndCapture(s, &g));
+        CUDA_CHECK(cudaGraphInstantiateWithFlags(&exec_, g, 0));
+        size_t nodes = 0;
+        CUDA_CHECK(cudaGraphGetNodes(g, nullptr, &nodes));
+        nodes_ = int(nodes);
+        CUDA_CHECK(cudaGraphDestroy(g));
+    }
+    void launch(cudaStream_t s) const { CUDA_CHECK(cudaGraphLaunch(exec_, s)); }
+    int nodes() const { return nodes_; }   // kernels + copies recorded (cuBLAS's real count)
+
+private:
+    cudaGraphExec_t exec_ = nullptr;
+    int nodes_ = 0;
+};
