@@ -70,8 +70,10 @@ for prec in $PRECS; do
         echo "================ ${mode}, ${prec}, W=${W} ================"
         # --capture-range=cudaProfilerApi: record only between cudaProfilerStart/Stop.
         # --capture-range-end=stop: then let the program finish (the default kills it).
+        # --cuda-graph-trace=node: record each kernel inside a graph (the default records
+        #   a whole graph launch as one item, which leaves the kernel table empty).
         nsys profile --force-overwrite=true --trace=cuda --capture-range=cudaProfilerApi \
-            --capture-range-end=stop -o "prof/$name" \
+            --capture-range-end=stop --cuda-graph-trace=node -o "prof/$name" \
             ./build/bench_forward "$DATA" "$mode" "$ITERS" "$W" "$prec" | grep "per call"
         # (Not `ls a b | head`: ls fails when one name is missing, and with
         #  pipefail + set -e that silently ended the script here.)
