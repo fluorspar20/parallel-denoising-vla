@@ -1,12 +1,13 @@
 # Project plan (v0): parallel denoising steps (Picard + prefix sum) for a VLA action expert
 
-Status: **planning, nothing implemented yet.**
+Status: **Phase 1 done** (results: `docs/phase1/summary.md`, details: `docs/phase1/deep-dive.md`); Phase 2 next.
 
 Goal (proposal): run several flow-matching denoising steps in one batched network call, fix them with a parallel prefix sum,
 repeat until converged (Picard), in our own CUDA kernels; report call cost vs W, rounds R to converge, and end-to-end speedup `d / (R*c)`.
 Target GPU: RTX 4000 Ada class, Euler `instruction` partition (45 min/job). The course deadline is not in the proposal; fit phases to it.
 
 ## Phase 1 - Fair, profiled sequential baseline
+- **Done.** bf16 baseline 5.29 ms per action chunk; fp32 at 1.95x the memory-bound ideal. Measured roofline: 302 GB/s DRAM, ~11-13.5 TFLOP/s fp32 (ridge ~45 FLOP/byte), >= 53 TFLOP/s bf16 tensor cores, >= 1.4 TB/s L2. Open: GEMM of record, benchmark harness (medians).
 - PyTorch pi0-style action expert (ground truth) + sequential Euler sampler; export weights/inputs/reference outputs to raw `.bin`.
 - CUDA model + sequential sampler: naive and shared-memory tiled GEMM, RMSNorm, RoPE, multi-query attention, GeGLU; validate per layer and end to end against PyTorch.
 - Profile (`nsys`, `ncu`, per-kernel timing), measure the GPU roofline (bandwidth, fp32 FLOP/s, ridge point).

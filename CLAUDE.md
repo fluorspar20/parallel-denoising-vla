@@ -1,0 +1,85 @@
+# CLAUDE.md — parallel-denoising-vla
+
+ECE/CS 759 team project. We test whether the d = 10 sequential denoising steps of a
+π0-style VLA action expert can run as a few batched network calls (Picard iteration +
+parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W))`.
+
+## Status (keep this section current)
+
+- **Phase 1 (fair, profiled sequential baseline): done.** bf16 CUDA model, 5.29 ms per
+  action chunk (2.12x faster than our first version); best-case Picard ceiling 2.6–2.9x at
+  W = 5 if R = 2. Read `docs/phase1/summary.md` first, `docs/phase1/deep-dive.md` for
+  every number, kernel decision and pitfall.
+- **Next: Phase 2** (Picard in PyTorch on CPU, measure R). Then Phase 3 (Picard in CUDA).
+  Phase plan: `PLAN.md`.
+- Open team decisions: GEMM of record (proposal: cuBLAS), main precision (proposal: bf16
+  weights/inputs with fp32 accumulation).
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `reference/model.py` | PyTorch ground truth: `Config`, `PRESETS` (tiny / small / pi0), `forward`, building blocks |
+| `reference/sampler.py` | Sequential Euler sampler (`dt = -1/d`, t from 1 to 0) |
+| `reference/export.py` | Writes weights, inputs and reference outputs as raw fp32 `.bin` + `manifest.txt` + `config.txt` into `data/<preset>/` (not in git) |
+| `cuda/common.cuh` | `CUDA_CHECK`, `Dataset`, `DeviceArray<T>`, `compare`, `GpuTimer`, `time_us` |
+| `cuda/kernels/*.cuh` | gemm (naive/tiled/cuBLAS), convert, reduce, rmsnorm, rope, attention (naive, flash, flash2, v3a, v3b), geglu, elementwise, axpy |
+| `cuda/model/model.cuh` | `Model`, `Workspace`, `forward(...)`, `sample_euler(...)`, `CudaGraph` |
+| `cuda/tests/test_*.cu` | One test per step: checks vs PyTorch / CPU double, then timing. `bench_*.cu` are profiler drivers |
+| `scripts/` | `run_tests.sh` (sbatch), `check_gpu.sh`, `profile_nsys.sh`, `profile_ncu.sh` + `ncu_summary.py` |
+| `docs/phaseN/` | Per-phase summary (for the team) and deep dive (for details) |
+
+## The model API (for Phase 3)
+
+```cpp
+Model m(ds);                          // loads data/<preset>; m.prec = Precision::BF16 for the fast path
+Workspace ws(m.c, max_W);             // activation buffers for up to max_W stacked steps
+forward(m, ws, x_t, temb, v_out, W, nullptr, stream);
+// x_t [W*H, A], temb = W consecutive rows of m.time_emb (one per stacked step), v_out [W*H, A]
+sample_euler(m, ws, xs, vs, stream);  // sequential baseline, xs[0] = noise
+CudaGraph g; g.capture(stream, [&]{ forward(...); }); g.launch(stream);  // fixed pointers and W
+```
+
+Defaults are the best known configuration: fused q/k/v (`m.fuse_qkv`), attention v3b at
+every W (`m.attn_small`, `m.attn_large`). A stacked call with W states already reproduces W
+sequential velocities (tested), which is the Picard primitive.
+
+## Running (CUDA runs only on Euler; there is no local GPU)
+
+```bash
+# once, on Euler (CPU-only torch is enough):
+python reference/export.py --preset small            # -> data/small/
+# GPU session:
+srun -p instruction -w euler01 --gres=gpu:rtx4000ada:1 -t 20 --pty bash
+bash scripts/check_gpu.sh || exit                   # aborts on the slower SFF card
+module load nvidia/cuda
+make && ./build/test_forward data/small
+```
+
+`make` builds every `cuda/tests/*.cu`; `sbatch scripts/run_tests.sh` runs all tests as a job
+(exit the srun session first). Rebuild before running after any header change, or you time
+an old binary.
+
+## Rules that keep results honest
+
+- **Correct before fast.** Every kernel is checked against PyTorch's exported values and
+  against a CPU double version on awkward shapes before it is timed. Tolerances: 1e-5 per
+  kernel and 1e-4 whole model in fp32; 5e-2 in bf16 (bf16 error is ~1e-2 in velocity).
+- **Time on the regular RTX 4000 Ada** (`check_gpu.sh`), with CUDA Graphs for model-level
+  numbers. Run-to-run noise is 5–15%: compare within one run, report medians of repeats.
+- **Compare Picard against the best sequential baseline**, using the same kernels at W = 1
+  and for stacked calls. A faster stacked kernel measured against a slower baseline
+  flatters Picard (we hit this twice; see deep dive §10).
+- **Report absolute time per action chunk**, not only ratios: optimizations can lower the
+  ratio while making Picard faster.
+- **bf16 noise floor for Phase 2/3:** stacking alone changes bf16 velocities by ~0.7%, so
+  "Picard matches sequential bf16" can only hold to ~1e-2 (velocity) / ~3e-3 (actions).
+- Profiling pitfalls (nsys TMPDIR, capture range, graph tracing, stale CSVs, ncu clocks)
+  are listed in deep dive §11; the scripts already handle them.
+
+## Working conventions
+
+- Write each new result into the phase docs (`docs/phaseN/summary.md` for the team,
+  `deep-dive.md` for details), with the command and node that produced it.
+- Commit messages say what changed and why, with the measurement when there is one.
+- Never commit `data/`, `build/`, `prof/` or Slurm `*.out` files (gitignored).
