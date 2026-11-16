@@ -51,29 +51,32 @@ inline void gemm_naive(const float* A, const float* B, const float* bias, float*
 //        +----+----+----+       |    +----+    |    |
 //                               |    | B2 |    |    |
 //                                    +----+----+----+
-constexpr int kTile = 16;
-
+//
+// TILE is a template parameter: the compiler builds a separate kernel for each
+// value we use (8, 16, 32), with the tile size baked in as a constant.
+// TILE*TILE threads per block, so TILE <= 32 (max 1024 threads per block).
+template <int TILE>
 __global__ void gemm_tiled_kernel(const float* __restrict__ A, const float* __restrict__ B,
                                   const float* __restrict__ bias, float* __restrict__ C,
                                   int M, int N, int K) {
-    __shared__ float As[kTile][kTile];
-    __shared__ float Bs[kTile][kTile];
+    __shared__ float As[TILE][TILE];
+    __shared__ float Bs[TILE][TILE];
 
     const int tx = threadIdx.x, ty = threadIdx.y;
-    const int n = blockIdx.x * kTile + tx;   // output column this thread owns
-    const int m = blockIdx.y * kTile + ty;   // output row this thread owns
+    const int n = blockIdx.x * TILE + tx;   // output column this thread owns
+    const int m = blockIdx.y * TILE + ty;   // output row this thread owns
 
     // NOTE: no early `return` for out-of-range threads. Every thread must reach
     // every __syncthreads(), and out-of-range threads still help load tiles.
     float acc = 0.f;
-    for (int k0 = 0; k0 < K; k0 += kTile) {
+    for (int k0 = 0; k0 < K; k0 += TILE) {
         // Each thread loads ONE element of each tile. Outside the matrix -> 0,
         // which adds nothing to the sum (handles M = 50, which isn't a multiple of 16).
         As[ty][tx] = (m < M && k0 + tx < K) ? A[m * K + (k0 + tx)] : 0.f;
         Bs[ty][tx] = (k0 + ty < K && n < N) ? B[(k0 + ty) * N + n] : 0.f;
         __syncthreads();   // wait until the whole tile is loaded
 
-        for (int kk = 0; kk < kTile; ++kk) {
+        for (int kk = 0; kk < TILE; ++kk) {
             acc += As[ty][kk] * Bs[kk][tx];
         }
         __syncthreads();   // wait until everyone is done before overwriting the tile
@@ -83,10 +86,12 @@ __global__ void gemm_tiled_kernel(const float* __restrict__ A, const float* __re
     }
 }
 
+template <int TILE = 16>
 inline void gemm_tiled(const float* A, const float* B, const float* bias, float* C,
                        int M, int N, int K, cudaStream_t stream = 0) {
-    const dim3 block(kTile, kTile);
-    const dim3 grid((N + kTile - 1) / kTile, (M + kTile - 1) / kTile);
-    gemm_tiled_kernel<<<grid, block, 0, stream>>>(A, B, bias, C, M, N, K);
+    static_assert(TILE * TILE <= 1024, "too many threads per block");
+    const dim3 block(TILE, TILE);
+    const dim3 grid((N + TILE - 1) / TILE, (M + TILE - 1) / TILE);
+    gemm_tiled_kernel<TILE><<<grid, block, 0, stream>>>(A, B, bias, C, M, N, K);
     CUDA_CHECK_LAUNCH();
 }

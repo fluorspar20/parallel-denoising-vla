@@ -122,26 +122,28 @@ private:
 // GPU memory
 // ---------------------------------------------------------------------------
 
-// Owns `n` floats of GPU memory; freed automatically when it goes out of scope.
-struct DeviceBuffer {
-    float* ptr = nullptr;
+// Owns `n` elements of type T in GPU memory; freed automatically when it goes
+// out of scope. DeviceBuffer (= DeviceArray<float>) is the common case.
+template <class T>
+struct DeviceArray {
+    T* ptr = nullptr;
     size_t n = 0;
 
-    DeviceBuffer() = default;
-    explicit DeviceBuffer(size_t count) : n(count) {
-        CUDA_CHECK(cudaMalloc(&ptr, n * sizeof(float)));
+    DeviceArray() = default;
+    explicit DeviceArray(size_t count) : n(count) {
+        CUDA_CHECK(cudaMalloc(&ptr, n * sizeof(T)));
     }
-    explicit DeviceBuffer(const std::vector<float>& host) : DeviceBuffer(host.size()) {
+    explicit DeviceArray(const std::vector<T>& host) : DeviceArray(host.size()) {
         upload(host.data(), host.size());
     }
-    ~DeviceBuffer() {
+    ~DeviceArray() {
         if (ptr) cudaFree(ptr);
     }
     // Not copyable (two owners would free twice); movable.
-    DeviceBuffer(const DeviceBuffer&) = delete;
-    DeviceBuffer& operator=(const DeviceBuffer&) = delete;
-    DeviceBuffer(DeviceBuffer&& o) noexcept : ptr(o.ptr), n(o.n) { o.ptr = nullptr; o.n = 0; }
-    DeviceBuffer& operator=(DeviceBuffer&& o) noexcept {
+    DeviceArray(const DeviceArray&) = delete;
+    DeviceArray& operator=(const DeviceArray&) = delete;
+    DeviceArray(DeviceArray&& o) noexcept : ptr(o.ptr), n(o.n) { o.ptr = nullptr; o.n = 0; }
+    DeviceArray& operator=(DeviceArray&& o) noexcept {
         if (this != &o) {
             if (ptr) cudaFree(ptr);
             ptr = o.ptr; n = o.n;
@@ -151,16 +153,38 @@ struct DeviceBuffer {
     }
 
     // host -> device
-    void upload(const float* host, size_t count, size_t offset = 0) {
-        CUDA_CHECK(cudaMemcpy(ptr + offset, host, count * sizeof(float), cudaMemcpyHostToDevice));
+    void upload(const T* host, size_t count, size_t offset = 0) {
+        CUDA_CHECK(cudaMemcpy(ptr + offset, host, count * sizeof(T), cudaMemcpyHostToDevice));
     }
     // device -> host (waits for all earlier GPU work to finish)
-    std::vector<float> download() const {
-        std::vector<float> host(n);
-        CUDA_CHECK(cudaMemcpy(host.data(), ptr, n * sizeof(float), cudaMemcpyDeviceToHost));
+    std::vector<T> download() const {
+        std::vector<T> host(n);
+        CUDA_CHECK(cudaMemcpy(host.data(), ptr, n * sizeof(T), cudaMemcpyDeviceToHost));
         return host;
     }
 };
+
+using DeviceBuffer = DeviceArray<float>;
+
+// Fill GPU memory with pseudo-random values in [-1, 1) (a cheap integer hash per
+// index; no state). Used for timing buffers: all-zero data can run faster than
+// real data because the GPU draws less power multiplying zeros.
+//
+// "Grid-stride loop": a fixed number of threads walks over any n, each thread
+// handling elements i, i + stride, i + 2*stride, ...
+__global__ void fill_uniform_kernel(float* p, size_t n, uint32_t seed) {
+    const size_t stride = size_t(gridDim.x) * blockDim.x;
+    for (size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < n; i += stride) {
+        uint32_t x = uint32_t(i) * 2654435761u ^ seed;
+        x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+        p[i] = float(x >> 8) * (2.0f / 16777216.0f) - 1.0f;
+    }
+}
+
+inline void fill_uniform(float* p, size_t n, uint32_t seed = 1) {
+    fill_uniform_kernel<<<1024, 256>>>(p, n, seed);
+    CUDA_CHECK_LAUNCH();
+}
 
 // ---------------------------------------------------------------------------
 // Checking against the reference
@@ -216,3 +240,15 @@ public:
 private:
     cudaEvent_t start_, stop_;
 };
+
+// Average GPU time of launch(i) for i = 0..iters-1, in microseconds.
+// One warm-up call first (the first launch of a kernel pays one-time setup costs).
+template <class Launch>
+inline float time_us(Launch&& launch, int iters) {
+    launch(0);
+    CUDA_CHECK(cudaDeviceSynchronize());
+    GpuTimer timer;
+    timer.start();
+    for (int i = 0; i < iters; ++i) launch(i);
+    return 1000.f * timer.stop_ms() / iters;
+}
