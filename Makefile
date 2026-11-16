@@ -7,7 +7,7 @@ NVCCFLAGS ?= -O3 -std=c++17 -arch=$(ARCH) -lineinfo -Icuda
 LDLIBS ?= -lcublas
 
 BUILD   := build
-HEADERS := $(wildcard cuda/*.cuh cuda/kernels/*.cuh)
+HEADERS := $(wildcard cuda/*.cuh cuda/kernels/*.cuh cuda/model/*.cuh)
 TESTS   := $(patsubst cuda/tests/%.cu,$(BUILD)/%,$(wildcard cuda/tests/*.cu))
 
 all: $(TESTS)
