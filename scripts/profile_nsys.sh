@@ -6,15 +6,19 @@
 #SBATCH -c 1
 #SBATCH -o pdvla-nsys-%j.out
 #
-# Profile the forward pass with Nsight Systems (nsys), eager and graph mode.
+# Profile the forward pass with Nsight Systems (nsys) and print short tables.
 #   bash scripts/profile_nsys.sh [data_dir] [W]      (inside an srun session)
 #   sbatch scripts/profile_nsys.sh [data_dir] [W]    (as a batch job)
+# Environment overrides (defaults in brackets):
+#   PRECS="fp32 bf16"   precisions to profile
+#   MODES="graph"       eager and/or graph
 #
-# Prints, per mode:
-#   cuda_gpu_kern_sum  time per kernel name (where the GPU time goes)
-#   cuda_api_sum       CPU time per CUDA API call (cudaLaunchKernel = launch cost)
-# Reports are kept in prof/*.nsys-rep; open them in the Nsight Systems GUI on
-# your laptop (scp them over) to see the timeline and the gaps between kernels.
+# For each run it prints:
+#   - wall time per call (from bench_forward)
+#   - GPU time per kernel, PER CALL (us), top 12 kernels
+#   - CPU time per CUDA API call, top 6
+# Full reports stay in prof/*.nsys-rep (open in the Nsight Systems GUI on a laptop)
+# and the raw tables in prof/*.csv.
 
 set -eo pipefail
 module load nvidia/cuda
@@ -34,23 +38,47 @@ mkdir -p "$TMPDIR"
 
 DATA=${1:-data/small}
 W=${2:-1}
+PRECS=${PRECS:-"fp32 bf16"}
+MODES=${MODES:-"graph"}
 ITERS=20
 make -j build/bench_forward
 mkdir -p prof
 
-for mode in eager graph; do
-    out=prof/forward_${mode}_W${W}
-    echo
-    echo "================ ${mode}, W=${W} ================"
-    nsys profile --force-overwrite=true --trace=cuda --capture-range=cudaProfilerApi --capture-range-end=stop \
-        -o "$out" ./build/bench_forward "$DATA" "$mode" "$ITERS" "$W"
-    rep=$(ls "$out".nsys-rep "$out".qdrep 2>/dev/null | head -1)
-    # --capture-range-end=stop: stop recording at cudaProfilerStop but let the program
-    # finish (the default, stop-shutdown, kills it there, before it prints its timing).
-    # Report names changed in newer nsys versions; try the new ones, then the old ones.
-    nsys stats --force-export=true --report cuda_gpu_kern_sum --report cuda_api_sum "$rep" \
-        || nsys stats --force-export=true --report gpukernsum --report cudaapisum "$rep"
-done
+# Print a kernel-summary CSV as per-call numbers. Columns 1-8 are numbers, the
+# kernel name (which may contain commas) is everything after.
+kern_table() {
+    awk -F, -v it="$ITERS" 'NR == 1 {
+            printf "  %6s %10s %8s %9s  %s\n", "time%", "us/call", "n/call", "avg us", "kernel"; next }
+        NR <= 13 {
+            name = $9; for (i = 10; i <= NF; i++) name = name "," $i
+            gsub(/"/, "", name)
+            printf "  %6s %10.1f %8.1f %9.2f  %s\n", $1, $2 / it / 1000, $3 / it, $4 / 1000, substr(name, 1, 70)
+            total += $2 }
+        NR > 13 { total += $2 }
+        END { printf "  %6s %10.1f  <- all kernels, us per call\n", "", total / it / 1000 }' "$1"
+}
 
-echo
-echo "Divide kernel totals by ${ITERS} for per-call numbers."
+api_table() {
+    awk -F, 'NR == 1 { printf "  %6s %8s %9s  %s\n", "time%", "calls", "avg us", "API call"; next }
+        NR <= 7 { printf "  %6s %8s %9.2f  %s\n", $1, $3, $4 / 1000, $9 }' "$1"
+}
+
+for prec in $PRECS; do
+    for mode in $MODES; do
+        name=forward_${mode}_${prec}_W${W}
+        echo
+        echo "================ ${mode}, ${prec}, W=${W} ================"
+        # --capture-range=cudaProfilerApi: record only between cudaProfilerStart/Stop.
+        # --capture-range-end=stop: then let the program finish (the default kills it).
+        nsys profile --force-overwrite=true --trace=cuda --capture-range=cudaProfilerApi \
+            --capture-range-end=stop -o "prof/$name" \
+            ./build/bench_forward "$DATA" "$mode" "$ITERS" "$W" "$prec" | grep "per call"
+        rep=$(ls "prof/$name".nsys-rep "prof/$name".qdrep 2>/dev/null | head -1)
+        nsys stats --force-export=true --format csv --report cuda_gpu_kern_sum \
+            --report cuda_api_sum --output "prof/$name" "$rep" > /dev/null
+        echo "-- GPU time per kernel (per call) --"
+        kern_table "prof/${name}_cuda_gpu_kern_sum.csv"
+        echo "-- CPU time per CUDA API call (all ${ITERS} calls) --"
+        api_table "prof/${name}_cuda_api_sum.csv"
+    done
+done

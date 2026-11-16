@@ -39,8 +39,8 @@ inline void gemm_cublas(cublasHandle_t handle, const float* A, const float* B, f
 // Sums are always accumulated in fp32.
 inline void gemm_cublas_ex(cublasHandle_t handle, const void* A, const void* B, float* C,
                            int M, int N, int K, cudaDataType_t ab_type,
-                           cublasComputeType_t compute) {
-    const float alpha = 1.f, beta = 0.f;
+                           cublasComputeType_t compute, float beta = 0.f) {
+    const float alpha = 1.f;
     CUBLAS_CHECK(cublasGemmEx(handle, CUBLAS_OP_N, CUBLAS_OP_N,
                               N, M, K,
                               &alpha, B, ab_type, N,

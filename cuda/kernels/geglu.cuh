@@ -14,6 +14,7 @@
 #pragma once
 
 #include "common.cuh"
+#include "kernels/convert.cuh"
 
 constexpr int kGegluThreads = 256;
 
@@ -22,19 +23,22 @@ __device__ __forceinline__ float gelu_tanh(float x) {
     return 0.5f * x * (1.f + tanhf(kAlpha * (x + 0.044715f * x * x * x)));
 }
 
+// OutT = float, or __nv_bfloat16 when it feeds the bf16 down-projection GEMM.
+template <class OutT>
 __global__ void geglu_kernel(const float* __restrict__ gate, const float* __restrict__ up,
-                             int ld, float* __restrict__ out, int rows, int F) {
+                             int ld, OutT* __restrict__ out, int rows, int F) {
     const long long idx = (long long)blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= (long long)rows * F) return;
     const int r = int(idx / F), j = int(idx % F);
     const size_t in = size_t(r) * ld + j;
-    out[idx] = gelu_tanh(gate[in]) * up[in];
+    store_as(out + idx, gelu_tanh(gate[in]) * up[in]);
 }
 
-inline void geglu(const float* gate, const float* up, int ld, float* out, int rows, int F,
+template <class OutT>
+inline void geglu(const float* gate, const float* up, int ld, OutT* out, int rows, int F,
                   cudaStream_t stream = 0) {
     const long long total = (long long)rows * F;
     const int blocks = int((total + kGegluThreads - 1) / kGegluThreads);
-    geglu_kernel<<<blocks, kGegluThreads, 0, stream>>>(gate, up, ld, out, rows, F);
+    geglu_kernel<OutT><<<blocks, kGegluThreads, 0, stream>>>(gate, up, ld, out, rows, F);
     CUDA_CHECK_LAUNCH();
 }
