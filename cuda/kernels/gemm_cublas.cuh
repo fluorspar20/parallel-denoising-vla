@@ -29,3 +29,21 @@ inline void gemm_cublas(cublasHandle_t handle, const float* A, const float* B, f
                              A, K,           // "B" for cuBLAS: A^T, leading dim K
                              &beta, C, N));
 }
+
+// Mixed-precision version (same row-major trick). A and B have element type
+// `ab_type` (CUDA_R_32F, CUDA_R_16F, CUDA_R_16BF); C is always fp32.
+// `compute` picks the arithmetic:
+//   CUBLAS_COMPUTE_32F            fp32 math (tensor cores for 16-bit inputs)
+//   CUBLAS_COMPUTE_32F_FAST_TF32  fp32 inputs rounded to TF32, tensor cores
+// Sums are always accumulated in fp32.
+inline void gemm_cublas_ex(cublasHandle_t handle, const void* A, const void* B, float* C,
+                           int M, int N, int K, cudaDataType_t ab_type,
+                           cublasComputeType_t compute) {
+    const float alpha = 1.f, beta = 0.f;
+    CUBLAS_CHECK(cublasGemmEx(handle, CUBLAS_OP_N, CUBLAS_OP_N,
+                              N, M, K,
+                              &alpha, B, ab_type, N,
+                              A, ab_type, K,
+                              &beta, C, CUDA_R_32F, N,
+                              compute, CUBLAS_GEMM_DEFAULT));
+}
