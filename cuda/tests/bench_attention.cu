@@ -12,15 +12,15 @@
 #include "common.cuh"
 #include "kernels/attention.cuh"
 
-struct Case { const char* name; int W, H, NH, HD, P; bool naive, flash, flash2, v3a; };
+struct Case { const char* name; int W, H, NH, HD, P; bool naive, flash, flash2, v3a, v3b; };
 
 int main() {
     print_device_info();
     const Case cases[] = {
-        {"our model, W=1", 1, 50, 8, 64, 128, true, true, true, true},
-        {"our model, W=4", 4, 50, 8, 64, 128, false, true, true, true},
-        {"our model, W=16", 16, 50, 8, 64, 128, false, false, true, true},
-        {"pi0 heads, W=1", 1, 50, 8, 256, 816, false, true, true, true},
+        {"our model, W=1", 1, 50, 8, 64, 128, true, true, true, true, true},
+        {"our model, W=4", 4, 50, 8, 64, 128, false, true, true, true, true},
+        {"our model, W=16", 16, 50, 8, 64, 128, false, false, true, true, true},
+        {"pi0 heads, W=1", 1, 50, 8, 256, 816, false, true, true, true, false},
     };
     int id = 0;
     for (const Case& c : cases) {
@@ -41,6 +41,7 @@ int main() {
         if (c.flash) run("flash", attention_flash);
         if (c.flash2) run("flash2", attention_flash2);
         if (c.v3a) run("v3a", attention_v3a);
+        if (c.v3b) run("v3b", attention_v3b);
     }
     return 0;
 }
