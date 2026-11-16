@@ -17,7 +17,7 @@ using AttnFn = void (*)(const float*, const float*, const float*, const float*, 
                         float*, int, int, int, int, int, cudaStream_t);
 struct Kernel { const char* name; AttnFn fn; };
 static const Kernel kKernels[] = {{"naive", attention_naive}, {"flash", attention_flash},
-                                    {"flash2", attention_flash2}};
+                                    {"flash2", attention_flash2}, {"v3a", attention_v3a}};
 
 struct Shape { int W, H, NH, HD, P; };
 
@@ -123,9 +123,9 @@ int main(int argc, char** argv) {
     for (const Shape& s : shapes) ok &= check_random(s, rng);
 
     std::printf("\n[3] timing (FLOPs = 4 * rows * NH * S * HD)\n");
-    std::printf("  c(W) = flash2 time at W / flash2 time at W=1\n");
-    std::printf("  %-30s %9s %9s %9s %11s %7s\n", "shape", "naive us", "flash us", "flash2 us",
-                "flash2 GF/s", "c(W)");
+    std::printf("  c(W) = v3a time at W / v3a time at W=1; splits = key chunks per query (v3a)\n");
+    std::printf("  %-30s %9s %9s %9s %9s %7s %9s %7s\n", "shape", "naive us", "flash us",
+                "flash2 us", "v3a us", "splits", "v3a GF/s", "c(W)");
     const Shape cases[] = {{1, H, NH, HD, P}, {4, H, NH, HD, P}, {16, H, NH, HD, P},
                            {1, 50, 8, 256, 816}, {4, 50, 8, 256, 816}, {16, 50, 8, 256, 816}};
     float w1_us = 0.f;
@@ -138,17 +138,18 @@ int main(int argc, char** argv) {
         fill_uniform(v.ptr, v.n, 3);
         fill_uniform(pk.ptr, pk.n, 4);
         fill_uniform(pv.ptr, pv.n, 5);
-        float us[3];
-        for (int i = 0; i < 3; ++i) {
+        float us[4];
+        for (int i = 0; i < 4; ++i) {
             us[i] = time_us([&](int) {
                 kKernels[i].fn(q.ptr, k.ptr, v.ptr, pk.ptr, pv.ptr, out.ptr, s.W, s.H, s.NH, s.HD,
                                s.P, 0);
             }, 50);
         }
-        if (s.W == 1) w1_us = us[2];
+        if (s.W == 1) w1_us = us[3];
         const double flops = 4.0 * rows * s.NH * (s.P + s.H) * s.HD;
-        std::printf("  %-30s %9.2f %9.2f %9.2f %11.0f %7.2f\n", shape_str(s).c_str(), us[0],
-                    us[1], us[2], flops / (us[2] * 1e-6) / 1e9, us[2] / w1_us);
+        std::printf("  %-30s %9.2f %9.2f %9.2f %9.2f %7d %9.0f %7.2f\n", shape_str(s).c_str(),
+                    us[0], us[1], us[2], us[3], attn_v3a_split(s.W, s.H, s.NH, s.P).nsplit,
+                    flops / (us[3] * 1e-6) / 1e9, us[3] / w1_us);
     }
 
     std::printf("\n%s\n", ok ? "ALL PASS" : "SOME FAILED");

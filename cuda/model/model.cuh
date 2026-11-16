@@ -78,6 +78,7 @@ struct Model {
     DeviceBuffer rope_cos, rope_sin;   // [H, HD/2]
     Precision prec = Precision::FP32;   // which GEMM path forward() takes
     bool fuse_qkv = true;               // q, k, v in one GEMM (false: three GEMMs, for ablation)
+    bool attn_v3a = true;               // attention v3a (split keys + merge); false: flash2
     cublasHandle_t cublas = nullptr;
     // cuBLAS scratch space we own, so cuBLAS never allocates memory itself while a
     // CUDA Graph is being captured (allocations are not allowed during capture).
@@ -184,13 +185,22 @@ struct Workspace {
     int max_W;
     DeviceBuffer x, xn, h, h2, q, k, v, qkv, att, gu, act;
     DeviceArray<bf16> xn_h, att_h, act_h;   // bf16 GEMM inputs (BF16 path only)
+    DeviceBuffer attn_part;                 // attention v3a partial softmax states
     Workspace(const ModelConfig& c, int max_W_)
         : max_W(max_W_),
           x(rows(c) * c.D), xn(rows(c) * c.D), h(rows(c) * c.D), h2(rows(c) * 2 * c.D),
           q(rows(c) * c.QD()), k(rows(c) * c.HD), v(rows(c) * c.HD),
           qkv(rows(c) * (c.QD() + 2 * c.HD)), att(rows(c) * c.QD()),
           gu(rows(c) * 2 * c.F), act(rows(c) * c.F),
-          xn_h(rows(c) * c.D), att_h(rows(c) * c.QD()), act_h(rows(c) * c.F) {}
+          xn_h(rows(c) * c.D), att_h(rows(c) * c.QD()), act_h(rows(c) * c.F),
+          attn_part(attn_scratch(c, max_W_)) {}
+    // Largest v3a scratch over W = 1..max_W (allocated once, before any graph capture).
+    static size_t attn_scratch(const ModelConfig& c, int max_W) {
+        size_t n = 1;
+        for (int W = 1; W <= max_W; ++W)
+            n = std::max(n, attn_v3a_workspace_floats(W, c.H, c.NH, c.HD, c.P));
+        return n;
+    }
     size_t rows(const ModelConfig& c) const { return size_t(max_W) * c.H; }
 };
 
@@ -255,8 +265,14 @@ inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb
             ldq = c.QD();  ldkv = c.HD;
         }
         rope_qk_ld(q, ldq, k, ldkv, m.rope_cos.ptr, m.rope_sin.ptr, rows, c.NH, c.HD, c.H, s);
-        attention_flash2_ld(q, ldq, k, v, ldkv, m.prefix_k.ptr + l * layer_pre,
-                            m.prefix_v.ptr + l * layer_pre, ws.att.ptr, W, c.H, c.NH, c.HD, c.P, s);
+        if (m.attn_v3a)
+            attention_v3a_ld(q, ldq, k, v, ldkv, m.prefix_k.ptr + l * layer_pre,
+                             m.prefix_v.ptr + l * layer_pre, ws.att.ptr, ws.attn_part.ptr, W, c.H,
+                             c.NH, c.HD, c.P, s);
+        else
+            attention_flash2_ld(q, ldq, k, v, ldkv, m.prefix_k.ptr + l * layer_pre,
+                                m.prefix_v.ptr + l * layer_pre, ws.att.ptr, W, c.H, c.NH, c.HD,
+                                c.P, s);
         if (h16) convert(ws.att.ptr, ws.att_h.ptr, size_t(rows) * c.QD(), s);       // -> bf16
         gemm(ws.att.ptr, ws.att_h.ptr, w.wo, w.wo_h, ws.x.ptr, c.D, c.QD(), 1.f);     // x += o @ wo
         // ---- MLP (GeGLU) ----

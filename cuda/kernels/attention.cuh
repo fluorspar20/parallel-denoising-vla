@@ -26,6 +26,7 @@
 //                    it never stores all S scores and works for any S.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -365,4 +366,241 @@ inline void attention_flash2(const float* q, const float* k, const float* v, con
                              const float* pv, float* o, int W, int H, int NH, int HD, int P,
                              cudaStream_t stream = 0) {
     attention_flash2_ld(q, NH * HD, k, v, HD, pk, pv, o, W, H, NH, HD, P, stream);
+}
+
+// ---------------------------------------------------------------------------
+// attention v3a: split the keys across blocks ("flash-decoding"), then merge.
+//
+// Nsight Compute showed flash2 at one step (W = 1) is LATENCY-bound: one step
+// gives only 50 blocks x 8 warps for 48 SMs (~8 of 48 possible warps per SM),
+// so while a warp waits for its K/V tile nothing else runs.
+//
+// Fix: give each block only a CHUNK of the S = P + H keys. blockIdx.z picks the
+// chunk, so the grid gets nsplit times more blocks (W = 1: 50 -> 300). Each
+// block computes, for its 8 queries and its keys only, the online-softmax state
+//     m  (max score), l (sum of exp(score - m)), acc[d] (sum of exp(score - m) * v[d])
+// and writes it to a scratch buffer. A second kernel merges the nsplit partial
+// states of each query exactly (rescaling each to the common max M):
+//     L = sum_i l_i e^(m_i - M),   o[d] = sum_i acc_i[d] e^(m_i - M) / L
+// Same answer as one pass over all keys, up to rounding.
+//
+// Also new vs flash2: the per-lane dot product uses 4 accumulators, so 4
+// independent FMA chains run side by side instead of one long dependent chain
+// (ncu's "wait" stall).
+//
+// When nsplit = 1 (enough blocks already, e.g. W = 16) the kernel writes the
+// final output directly and no merge runs.
+// ---------------------------------------------------------------------------
+struct AttnSplit { int nsplit, chunk; };
+
+inline int num_sms() {
+    static int n = 0;
+    if (n == 0) {
+        int dev = 0;
+        CUDA_CHECK(cudaGetDevice(&dev));
+        CUDA_CHECK(cudaDeviceGetAttribute(&n, cudaDevAttrMultiProcessorCount, dev));
+    }
+    return n;
+}
+
+// Aim for ~6 blocks per SM; each chunk is a whole number of 32-key tiles.
+inline AttnSplit attn_v3a_split(int W, int H, int NH, int P) {
+    const int S = P + H;
+    const int base = ((H * NH + kAttnWarps - 1) / kAttnWarps) * W;   // blocks without a split
+    const int target = 6 * num_sms();
+    int want = std::max(1, (target + base - 1) / base);
+    want = std::min(want, (S + kAttn2Tile - 1) / kAttn2Tile);
+    const int chunk = ((S + want - 1) / want + kAttn2Tile - 1) / kAttn2Tile * kAttn2Tile;
+    return {(S + chunk - 1) / chunk, chunk};
+}
+
+// Scratch floats needed: per (split, query) the HD accumulators + m + l.
+inline size_t attn_v3a_workspace_floats(int W, int H, int NH, int HD, int P) {
+    const AttnSplit sp = attn_v3a_split(W, H, NH, P);
+    return sp.nsplit > 1 ? size_t(sp.nsplit) * W * H * NH * (HD + 2) : 0;
+}
+
+template <int DPL>
+__global__ void attention_v3a_kernel(const float* __restrict__ q, const float* __restrict__ k,
+                                     const float* __restrict__ v, const float* __restrict__ pk,
+                                     const float* __restrict__ pv, float* __restrict__ o,
+                                     float* __restrict__ part, int H, int NH, int HD, int P,
+                                     float scale, int ldq, int ldkv, int chunk, int nsplit) {
+    extern __shared__ float smem[];
+    const int KST = HD + 1;                          // padded K row stride (no bank conflicts)
+    float* Ks = smem;                                // [32][HD+1]
+    float* Vs = Ks + kAttn2Tile * KST;               // [32][HD]
+    float* qs = Vs + kAttn2Tile * HD;                // [8][HD]
+
+    const int S = P + H;
+    const int step = blockIdx.y, split = blockIdx.z;
+    const int t_begin = split * chunk, t_end = min(S, t_begin + chunk);
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    const int qi = blockIdx.x * kAttnWarps + warp;
+    const bool active = qi < H * NH;
+    const int row = step * H + qi / NH, head = qi % NH;
+    const size_t qg = size_t(row) * NH + head;       // global query index (output row)
+    const size_t qoff = size_t(row) * ldq + size_t(head) * HD;
+
+    float* qw = qs + warp * HD;
+    if (active) {
+        for (int d = lane; d < HD; d += 32) qw[d] = q[qoff + d] * scale;
+    }
+
+    float acc[DPL];
+#pragma unroll
+    for (int i = 0; i < DPL; ++i) acc[i] = 0.f;
+    float m = -INFINITY, l_lane = 0.f;
+
+    for (int t0 = t_begin; t0 < t_end; t0 += kAttn2Tile) {
+        const int n = min(kAttn2Tile, t_end - t0);
+        __syncthreads();
+        for (int i = threadIdx.x; i < n * HD; i += blockDim.x) {
+            const int kk = i / HD, d = i % HD;
+            Ks[kk * KST + d] = key_row_ld(k, pk, t0 + kk, step, H, P, HD, ldkv)[d];
+            Vs[kk * HD + d] = key_row_ld(v, pv, t0 + kk, step, H, P, HD, ldkv)[d];
+        }
+        __syncthreads();
+        if (!active) continue;
+
+        // 1. lane = key; 4 independent partial sums break the FMA dependency chain
+        float s = -INFINITY;
+        if (lane < n) {
+            const float* kr = Ks + lane * KST;
+            float d0 = 0.f, d1 = 0.f, d2 = 0.f, d3 = 0.f;
+            int d = 0;
+            for (; d + 3 < HD; d += 4) {
+                d0 += qw[d] * kr[d];
+                d1 += qw[d + 1] * kr[d + 1];
+                d2 += qw[d + 2] * kr[d + 2];
+                d3 += qw[d + 3] * kr[d + 3];
+            }
+            for (; d < HD; ++d) d0 += qw[d] * kr[d];
+            s = (d0 + d1) + (d2 + d3);
+        }
+        // 2. online softmax over this tile
+        const float m_new = fmaxf(m, warp_allreduce_max(s));
+        const float corr = expf(m - m_new);
+        const float p = (lane < n) ? expf(s - m_new) : 0.f;
+        l_lane = l_lane * corr + p;
+        m = m_new;
+        // 3. lane = output dim: acc += p[kk] * V[kk]
+#pragma unroll
+        for (int i = 0; i < DPL; ++i) acc[i] *= corr;
+        for (int kk = 0; kk < n; ++kk) {
+            const float w = __shfl_sync(0xffffffffu, p, kk);
+#pragma unroll
+            for (int i = 0; i < DPL; ++i) {
+                const int d = lane + 32 * i;
+                if (d < HD) acc[i] += w * Vs[kk * HD + d];
+            }
+        }
+    }
+
+    const float l = warp_allreduce_sum(l_lane);
+    if (!active) return;
+    if (nsplit == 1) {                               // whole key range: final answer
+        const float inv_l = 1.f / l;
+#pragma unroll
+        for (int i = 0; i < DPL; ++i) {
+            const int d = lane + 32 * i;
+            if (d < HD) o[qg * HD + d] = acc[i] * inv_l;
+        }
+    } else {                                         // partial state for the merge
+        const size_t nq = size_t(gridDim.y) * H * NH;
+        float* pa = part + (size_t(split) * nq + qg) * (HD + 2);
+#pragma unroll
+        for (int i = 0; i < DPL; ++i) {
+            const int d = lane + 32 * i;
+            if (d < HD) pa[d] = acc[i];
+        }
+        if (lane == 0) {
+            pa[HD] = m;
+            pa[HD + 1] = l;
+        }
+    }
+}
+
+// One warp per query: combine the nsplit partial states into the final output.
+__global__ void attention_merge_kernel(const float* __restrict__ part, float* __restrict__ o,
+                                       int nq, int nsplit, int HD) {
+    const int lane = threadIdx.x & 31;
+    const long long qg = (long long)blockIdx.x * (blockDim.x >> 5) + (threadIdx.x >> 5);
+    if (qg >= nq) return;
+    const size_t stride = size_t(nq) * (HD + 2);     // from one split's state to the next
+    const float* p0 = part + size_t(qg) * (HD + 2);
+    float M = -INFINITY;
+    for (int s = 0; s < nsplit; ++s) M = fmaxf(M, p0[s * stride + HD]);
+    float L = 0.f;
+    for (int s = 0; s < nsplit; ++s) L += p0[s * stride + HD + 1] * expf(p0[s * stride + HD] - M);
+    const float inv_L = 1.f / L;
+    for (int d = lane; d < HD; d += 32) {
+        float a = 0.f;
+        for (int s = 0; s < nsplit; ++s) a += p0[s * stride + d] * expf(p0[s * stride + HD] - M);
+        o[size_t(qg) * HD + d] = a * inv_L;
+    }
+}
+
+template <int DPL>
+static void launch_v3a(dim3 grid, int threads, size_t smem, cudaStream_t stream, const float* q,
+                       const float* k, const float* v, const float* pk, const float* pv, float* o,
+                       float* part, int H, int NH, int HD, int P, float scale, int ldq, int ldkv,
+                       int chunk, int nsplit) {
+    static size_t opted_in = 48 * 1024;
+    if (smem > opted_in) {
+        CUDA_CHECK(cudaFuncSetAttribute(attention_v3a_kernel<DPL>,
+                                        cudaFuncAttributeMaxDynamicSharedMemorySize, int(smem)));
+        opted_in = smem;
+    }
+    attention_v3a_kernel<DPL><<<grid, threads, smem, stream>>>(q, k, v, pk, pv, o, part, H, NH, HD,
+                                                               P, scale, ldq, ldkv, chunk, nsplit);
+}
+
+// q/k/v may be strided (fused qkv buffer). `part` = scratch of
+// attn_v3a_workspace_floats(...) floats (may be null when that is 0).
+inline void attention_v3a_ld(const float* q, int ldq, const float* k, const float* v, int ldkv,
+                             const float* pk, const float* pv, float* o, float* part, int W,
+                             int H, int NH, int HD, int P, cudaStream_t stream = 0) {
+    const AttnSplit sp = attn_v3a_split(W, H, NH, P);
+    if (sp.nsplit > 1 && part == nullptr) {
+        std::fprintf(stderr, "attention_v3a: needs a scratch buffer for %d splits\n", sp.nsplit);
+        std::exit(1);
+    }
+    const dim3 grid((H * NH + kAttnWarps - 1) / kAttnWarps, W, sp.nsplit);
+    const int threads = 32 * kAttnWarps;
+    const size_t smem =
+        (size_t(kAttn2Tile) * (HD + 1) + size_t(kAttn2Tile) * HD + size_t(kAttnWarps) * HD) *
+        sizeof(float);
+    const float scale = 1.f / std::sqrt(float(HD));
+#define PDVLA_V3A(DPL)                                                                         \
+    launch_v3a<DPL>(grid, threads, smem, stream, q, k, v, pk, pv, o, part, H, NH, HD, P, scale, \
+                    ldq, ldkv, sp.chunk, sp.nsplit)
+    if (HD <= 32) PDVLA_V3A(1);
+    else if (HD <= 64) PDVLA_V3A(2);
+    else if (HD <= 128) PDVLA_V3A(4);
+    else if (HD <= 256) PDVLA_V3A(8);
+    else {
+        std::fprintf(stderr, "attention_v3a: head_dim %d > 256 not supported\n", HD);
+        std::exit(1);
+    }
+#undef PDVLA_V3A
+    CUDA_CHECK_LAUNCH();
+    if (sp.nsplit > 1) {
+        const int nq = W * H * NH;
+        attention_merge_kernel<<<(nq + kAttnWarps - 1) / kAttnWarps, 32 * kAttnWarps, 0, stream>>>(
+            part, o, nq, sp.nsplit, HD);
+        CUDA_CHECK_LAUNCH();
+    }
+}
+
+// Contiguous q/k/v, with a scratch buffer kept inside (grown on demand with
+// cudaMalloc). Convenient for tests; NOT usable while capturing a CUDA Graph
+// (the model passes its own scratch to attention_v3a_ld instead).
+inline void attention_v3a(const float* q, const float* k, const float* v, const float* pk,
+                          const float* pv, float* o, int W, int H, int NH, int HD, int P,
+                          cudaStream_t stream = 0) {
+    static DeviceBuffer scratch;
+    const size_t need = attn_v3a_workspace_floats(W, H, NH, HD, P);
+    if (need > scratch.n) scratch = DeviceBuffer(need);
+    attention_v3a_ld(q, NH * HD, k, v, HD, pk, pv, o, scratch.ptr, W, H, NH, HD, P, stream);
 }
