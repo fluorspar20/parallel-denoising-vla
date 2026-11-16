@@ -56,6 +56,9 @@ struct LayerWeights {
     DeviceBuffer w_down;
     // bf16 copies of the GEMM weights (rounded to nearest, like torch's .bfloat16())
     DeviceArray<bf16> wq_h, wk_h, wv_h, wo_h, w_gu_h, w_down_h;
+    // [D, NH*HD + 2*HD] = [wq | wk | wv]: q, k and v from ONE GEMM (fuse_qkv)
+    DeviceBuffer w_qkv;
+    DeviceArray<bf16> w_qkv_h;
 };
 
 inline DeviceArray<bf16> to_bf16(const DeviceBuffer& src) {
@@ -74,6 +77,7 @@ struct Model {
     DeviceBuffer time_emb;             // [d, D]
     DeviceBuffer rope_cos, rope_sin;   // [H, HD/2]
     Precision prec = Precision::FP32;   // which GEMM path forward() takes
+    bool fuse_qkv = true;               // q, k, v in one GEMM (false: three GEMMs, for ablation)
     cublasHandle_t cublas = nullptr;
     // cuBLAS scratch space we own, so cuBLAS never allocates memory itself while a
     // CUDA Graph is being captured (allocations are not allowed during capture).
@@ -102,6 +106,10 @@ struct Model {
             w.wo_h = to_bf16(w.wo);
             w.w_gu_h = to_bf16(w.w_gu);
             w.w_down_h = to_bf16(w.w_down);
+            w.w_qkv = DeviceBuffer(hcat({ds.load(pre + "wq").data, ds.load(pre + "wk").data,
+                                         ds.load(pre + "wv").data},
+                                        {c.QD(), c.HD, c.HD}, c.D));
+            w.w_qkv_h = to_bf16(w.w_qkv);
             layers.push_back(std::move(w));
         }
         final_norm = up("final_norm");
@@ -140,6 +148,23 @@ struct Model {
         return weight_bytes() - gemm * (sizeof(float) - sizeof(bf16));
     }
 
+    // Concatenate row-major [D, widths[j]] matrices side by side -> [D, sum(widths)].
+    static std::vector<float> hcat(const std::vector<std::vector<float>>& parts,
+                                   const std::vector<int>& widths, int D) {
+        int total = 0;
+        for (int wdt : widths) total += wdt;
+        std::vector<float> out(size_t(D) * total);
+        for (int i = 0; i < D; ++i) {
+            size_t col = 0;
+            for (size_t j = 0; j < parts.size(); ++j) {
+                const auto src = parts[j].begin() + size_t(i) * widths[j];
+                std::copy(src, src + widths[j], out.begin() + size_t(i) * total + col);
+                col += widths[j];
+            }
+        }
+        return out;
+    }
+
     // [D, F] and [D, F] -> [D, 2F]: row i = [a row i | b row i]
     static std::vector<float> concat_cols(const std::vector<float>& a, const std::vector<float>& b,
                                           int D, int F) {
@@ -157,12 +182,13 @@ struct Model {
 // Activation buffers for up to max_W stacked steps (rows = max_W * H).
 struct Workspace {
     int max_W;
-    DeviceBuffer x, xn, h, h2, q, k, v, att, gu, act;
+    DeviceBuffer x, xn, h, h2, q, k, v, qkv, att, gu, act;
     DeviceArray<bf16> xn_h, att_h, act_h;   // bf16 GEMM inputs (BF16 path only)
     Workspace(const ModelConfig& c, int max_W_)
         : max_W(max_W_),
           x(rows(c) * c.D), xn(rows(c) * c.D), h(rows(c) * c.D), h2(rows(c) * 2 * c.D),
-          q(rows(c) * c.QD()), k(rows(c) * c.HD), v(rows(c) * c.HD), att(rows(c) * c.QD()),
+          q(rows(c) * c.QD()), k(rows(c) * c.HD), v(rows(c) * c.HD),
+          qkv(rows(c) * (c.QD() + 2 * c.HD)), att(rows(c) * c.QD()),
           gu(rows(c) * 2 * c.F), act(rows(c) * c.F),
           xn_h(rows(c) * c.D), att_h(rows(c) * c.QD()), act_h(rows(c) * c.F) {}
     size_t rows(const ModelConfig& c) const { return size_t(max_W) * c.H; }
@@ -196,50 +222,50 @@ inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb
     bias_act(ws.x.ptr, m.time_out_b.ptr, rows, c.D, Act::None, s);
     if (trace) trace("embed", ws.x.ptr, size_t(rows) * c.D);
 
+    // Layer GEMM in the model's precision: C (fp32) = A @ B, or C += A @ B if beta = 1.
+    // FP32 uses the fp32 activation A32 and weight B32; BF16 uses A16 and B16.
+    const bool h16 = m.prec == Precision::BF16;
+    auto gemm = [&](const float* A32, const bf16* A16, const DeviceBuffer& B32,
+                    const DeviceArray<bf16>& B16, float* C, int N, int K, float beta) {
+        if (h16) gemm_cublas_ex(hb, A16, B16.ptr, C, rows, N, K, CUDA_R_16BF, CUBLAS_COMPUTE_32F, beta);
+        else gemm_cublas(hb, A32, B32.ptr, C, rows, N, K, beta);
+    };
+    const int QKV = c.QD() + 2 * c.HD;
     const size_t layer_pre = size_t(c.P) * c.HD;
-    for (int l = 0; l < c.L && m.prec == Precision::BF16; ++l) {
-        const LayerWeights& w = m.layers[l];
-        // Same layer as the fp32 loop below; GEMM inputs and weights in bf16.
-        // gemm_bf16(A, B, C, M, N, K, beta): C (fp32) = A @ B (+ C if beta = 1)
-        auto gemm_bf16 = [&](const bf16* A, const bf16* B, float* C, int M, int N, int K,
-                             float beta) {
-            gemm_cublas_ex(hb, A, B, C, M, N, K, CUDA_R_16BF, CUBLAS_COMPUTE_32F, beta);
-        };
-        // ---- attention ----
-        rmsnorm(ws.x.ptr, w.attn_norm.ptr, ws.xn_h.ptr, rows, c.D, c.eps, s);      // -> bf16
-        gemm_bf16(ws.xn_h.ptr, w.wq_h.ptr, ws.q.ptr, rows, c.QD(), c.D, 0.f);
-        gemm_bf16(ws.xn_h.ptr, w.wk_h.ptr, ws.k.ptr, rows, c.HD, c.D, 0.f);
-        gemm_bf16(ws.xn_h.ptr, w.wv_h.ptr, ws.v.ptr, rows, c.HD, c.D, 0.f);
-        rope_qk(ws.q.ptr, ws.k.ptr, m.rope_cos.ptr, m.rope_sin.ptr, rows, c.NH, c.HD, c.H, s);
-        attention_flash2(ws.q.ptr, ws.k.ptr, ws.v.ptr, m.prefix_k.ptr + l * layer_pre,
-                         m.prefix_v.ptr + l * layer_pre, ws.att.ptr, W, c.H, c.NH, c.HD, c.P, s);
-        convert(ws.att.ptr, ws.att_h.ptr, size_t(rows) * c.QD(), s);              // -> bf16
-        gemm_bf16(ws.att_h.ptr, w.wo_h.ptr, ws.x.ptr, rows, c.D, c.QD(), 1.f);     // x += o @ wo
-        // ---- MLP (GeGLU) ----
-        rmsnorm(ws.x.ptr, w.mlp_norm.ptr, ws.xn_h.ptr, rows, c.D, c.eps, s);       // -> bf16
-        gemm_bf16(ws.xn_h.ptr, w.w_gu_h.ptr, ws.gu.ptr, rows, 2 * c.F, c.D, 0.f);
-        geglu(ws.gu.ptr, ws.gu.ptr + c.F, 2 * c.F, ws.act_h.ptr, rows, c.F, s);    // -> bf16
-        gemm_bf16(ws.act_h.ptr, w.w_down_h.ptr, ws.x.ptr, rows, c.D, c.F, 1.f);    // x += ...
-        if (trace) trace("layer" + std::to_string(l) + ".out", ws.x.ptr, size_t(rows) * c.D);
-    }
 
-    for (int l = 0; l < c.L && m.prec == Precision::FP32; ++l) {
+    for (int l = 0; l < c.L; ++l) {
         const LayerWeights& w = m.layers[l];
         // ---- attention ----
-        rmsnorm(ws.x.ptr, w.attn_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
-        gemm_cublas(hb, ws.xn.ptr, w.wq.ptr, ws.q.ptr, rows, c.QD(), c.D);
-        gemm_cublas(hb, ws.xn.ptr, w.wk.ptr, ws.k.ptr, rows, c.HD, c.D);
-        gemm_cublas(hb, ws.xn.ptr, w.wv.ptr, ws.v.ptr, rows, c.HD, c.D);
-        rope_qk(ws.q.ptr, ws.k.ptr, m.rope_cos.ptr, m.rope_sin.ptr, rows, c.NH, c.HD, c.H, s);
-        const size_t pre = size_t(l) * c.P * c.HD;
-        attention_flash2(ws.q.ptr, ws.k.ptr, ws.v.ptr, m.prefix_k.ptr + pre, m.prefix_v.ptr + pre,
-                         ws.att.ptr, W, c.H, c.NH, c.HD, c.P, s);
-        gemm_cublas(hb, ws.att.ptr, w.wo.ptr, ws.x.ptr, rows, c.D, c.QD(), 1.f);   // x += o @ wo
+        if (h16) rmsnorm(ws.x.ptr, w.attn_norm.ptr, ws.xn_h.ptr, rows, c.D, c.eps, s);  // -> bf16
+        else     rmsnorm(ws.x.ptr, w.attn_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
+        float *q, *k, *v;
+        int ldq, ldkv;   // row strides of q and of k/v
+        if (m.fuse_qkv) {
+            // One GEMM -> qkv [rows, QD + 2 HD]; each row is [q (NH*HD) | k (HD) | v (HD)].
+            gemm(ws.xn.ptr, ws.xn_h.ptr, w.w_qkv, w.w_qkv_h, ws.qkv.ptr, QKV, c.D, 0.f);
+            q = ws.qkv.ptr;
+            k = q + c.QD();
+            v = k + c.HD;
+            ldq = ldkv = QKV;
+        } else {
+            gemm(ws.xn.ptr, ws.xn_h.ptr, w.wq, w.wq_h, ws.q.ptr, c.QD(), c.D, 0.f);
+            gemm(ws.xn.ptr, ws.xn_h.ptr, w.wk, w.wk_h, ws.k.ptr, c.HD, c.D, 0.f);
+            gemm(ws.xn.ptr, ws.xn_h.ptr, w.wv, w.wv_h, ws.v.ptr, c.HD, c.D, 0.f);
+            q = ws.q.ptr;  k = ws.k.ptr;  v = ws.v.ptr;
+            ldq = c.QD();  ldkv = c.HD;
+        }
+        rope_qk_ld(q, ldq, k, ldkv, m.rope_cos.ptr, m.rope_sin.ptr, rows, c.NH, c.HD, c.H, s);
+        attention_flash2_ld(q, ldq, k, v, ldkv, m.prefix_k.ptr + l * layer_pre,
+                            m.prefix_v.ptr + l * layer_pre, ws.att.ptr, W, c.H, c.NH, c.HD, c.P, s);
+        if (h16) convert(ws.att.ptr, ws.att_h.ptr, size_t(rows) * c.QD(), s);       // -> bf16
+        gemm(ws.att.ptr, ws.att_h.ptr, w.wo, w.wo_h, ws.x.ptr, c.D, c.QD(), 1.f);     // x += o @ wo
         // ---- MLP (GeGLU) ----
-        rmsnorm(ws.x.ptr, w.mlp_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
-        gemm_cublas(hb, ws.xn.ptr, w.w_gu.ptr, ws.gu.ptr, rows, 2 * c.F, c.D);    // [gate | up]
-        geglu(ws.gu.ptr, ws.gu.ptr + c.F, 2 * c.F, ws.act.ptr, rows, c.F, s);
-        gemm_cublas(hb, ws.act.ptr, w.w_down.ptr, ws.x.ptr, rows, c.D, c.F, 1.f); // x += ...
+        if (h16) rmsnorm(ws.x.ptr, w.mlp_norm.ptr, ws.xn_h.ptr, rows, c.D, c.eps, s);
+        else     rmsnorm(ws.x.ptr, w.mlp_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
+        gemm(ws.xn.ptr, ws.xn_h.ptr, w.w_gu, w.w_gu_h, ws.gu.ptr, 2 * c.F, c.D, 0.f); // [gate|up]
+        if (h16) geglu(ws.gu.ptr, ws.gu.ptr + c.F, 2 * c.F, ws.act_h.ptr, rows, c.F, s);
+        else     geglu(ws.gu.ptr, ws.gu.ptr + c.F, 2 * c.F, ws.act.ptr, rows, c.F, s);
+        gemm(ws.act.ptr, ws.act_h.ptr, w.w_down, w.w_down_h, ws.x.ptr, c.D, c.F, 1.f); // x += ...
         if (trace) trace("layer" + std::to_string(l) + ".out", ws.x.ptr, size_t(rows) * c.D);
     }
 
@@ -251,7 +277,11 @@ inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb
 
 // Kernel launches per forward(), counting each cuBLAS call as one
 // (cuBLAS may launch more than one kernel internally).
-inline int launches_per_forward(const ModelConfig& c) { return 7 + 11 * c.L + 3; }
+// Per layer: 2 norms, q/k/v GEMM(s), RoPE, attention, o GEMM, gate|up GEMM, GeGLU,
+// down GEMM = 9 with fused qkv, 11 with three separate GEMMs (+1 convert in bf16).
+inline int launches_per_forward(const ModelConfig& c, bool fuse_qkv = true) {
+    return 7 + (fuse_qkv ? 9 : 11) * c.L + 3;
+}
 
 // Sequential Euler sampler (reference/sampler.py):
 //   x_{k+1} = x_k + dt * f(x_k, t_k),  dt = -1/d

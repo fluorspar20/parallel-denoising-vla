@@ -39,6 +39,13 @@ __device__ __forceinline__ const float* key_row(const float* k, const float* pk,
     return t < P ? pk + size_t(t) * HD : k + (size_t(step) * H + (t - P)) * HD;
 }
 
+// Same, when the action keys have row stride ld (e.g. inside a fused qkv buffer).
+// The prefix is always its own contiguous [P, HD] array.
+__device__ __forceinline__ const float* key_row_ld(const float* k, const float* pk, int t,
+                                                   int step, int H, int P, int HD, int ld) {
+    return t < P ? pk + size_t(t) * HD : k + (size_t(step) * H + (t - P)) * ld;
+}
+
 // ---------------------------------------------------------------------------
 // Version 1: naive. Grid = W*H*NH blocks. Dynamic shared memory: (S + HD) floats.
 // ---------------------------------------------------------------------------
@@ -229,7 +236,7 @@ template <int DPL>
 __global__ void attention_flash2_kernel(const float* __restrict__ q, const float* __restrict__ k,
                                         const float* __restrict__ v, const float* __restrict__ pk,
                                         const float* __restrict__ pv, float* __restrict__ o, int H,
-                                        int NH, int HD, int P, float scale) {
+                                        int NH, int HD, int P, float scale, int ldq, int ldkv) {
     extern __shared__ float smem[];
     const int KST = HD + 1;                          // padded K row stride
     float* Ks = smem;                                // [32][HD+1]
@@ -242,7 +249,8 @@ __global__ void attention_flash2_kernel(const float* __restrict__ q, const float
     const int qi = blockIdx.x * kAttnWarps + warp;
     const bool active = qi < H * NH;
     const int row = step * H + qi / NH, head = qi % NH;
-    const size_t qoff = (size_t(row) * NH + head) * HD;
+    const size_t qoff = size_t(row) * ldq + size_t(head) * HD;      // input q (strided)
+    const size_t ooff = (size_t(row) * NH + head) * HD;              // output o (contiguous)
 
     float* qw = qs + warp * HD;                      // this warp's (scaled) query
     if (active) {
@@ -261,8 +269,8 @@ __global__ void attention_flash2_kernel(const float* __restrict__ q, const float
         __syncthreads();
         for (int i = threadIdx.x; i < n * HD; i += blockDim.x) {
             const int kk = i / HD, d = i % HD;
-            Ks[kk * KST + d] = key_row(k, pk, t0 + kk, step, H, P, HD)[d];
-            Vs[kk * HD + d] = key_row(v, pv, t0 + kk, step, H, P, HD)[d];
+            Ks[kk * KST + d] = key_row_ld(k, pk, t0 + kk, step, H, P, HD, ldkv)[d];
+            Vs[kk * HD + d] = key_row_ld(v, pv, t0 + kk, step, H, P, HD, ldkv)[d];
         }
         __syncthreads();
         if (!active) continue;
@@ -302,7 +310,7 @@ __global__ void attention_flash2_kernel(const float* __restrict__ q, const float
 #pragma unroll
         for (int i = 0; i < DPL; ++i) {
             const int d = lane + 32 * i;
-            if (d < HD) o[qoff + d] = acc[i] * inv_l;
+            if (d < HD) o[ooff + d] = acc[i] * inv_l;
         }
     }
 }
@@ -310,7 +318,8 @@ __global__ void attention_flash2_kernel(const float* __restrict__ q, const float
 template <int DPL>
 static void launch_flash2(dim3 grid, int threads, size_t smem, cudaStream_t stream,
                           const float* q, const float* k, const float* v, const float* pk,
-                          const float* pv, float* o, int H, int NH, int HD, int P, float scale) {
+                          const float* pv, float* o, int H, int NH, int HD, int P, float scale,
+                          int ldq, int ldkv) {
     static size_t opted_in = 48 * 1024;              // per template instance, set once
     if (smem > opted_in) {
         CUDA_CHECK(cudaFuncSetAttribute(attention_flash2_kernel<DPL>,
@@ -318,12 +327,14 @@ static void launch_flash2(dim3 grid, int threads, size_t smem, cudaStream_t stre
         opted_in = smem;
     }
     attention_flash2_kernel<DPL><<<grid, threads, smem, stream>>>(q, k, v, pk, pv, o, H, NH, HD,
-                                                                  P, scale);
+                                                                  P, scale, ldq, ldkv);
 }
 
-inline void attention_flash2(const float* q, const float* k, const float* v, const float* pk,
-                             const float* pv, float* o, int W, int H, int NH, int HD, int P,
-                             cudaStream_t stream = 0) {
+// q/k/v may live inside one fused qkv buffer: ldq = row stride of q, ldkv =
+// row stride of k and v (floats). Output o is always contiguous [W*H, NH, HD].
+inline void attention_flash2_ld(const float* q, int ldq, const float* k, const float* v, int ldkv,
+                                const float* pk, const float* pv, float* o, int W, int H, int NH,
+                                int HD, int P, cudaStream_t stream = 0) {
     const dim3 grid((H * NH + kAttnWarps - 1) / kAttnWarps, W);
     const int threads = 32 * kAttnWarps;
     const size_t smem =
@@ -331,16 +342,27 @@ inline void attention_flash2(const float* q, const float* k, const float* v, con
         sizeof(float);
     const float scale = 1.f / std::sqrt(float(HD));
     if (HD <= 32)
-        launch_flash2<1>(grid, threads, smem, stream, q, k, v, pk, pv, o, H, NH, HD, P, scale);
+        launch_flash2<1>(grid, threads, smem, stream, q, k, v, pk, pv, o, H, NH, HD, P, scale,
+                         ldq, ldkv);
     else if (HD <= 64)
-        launch_flash2<2>(grid, threads, smem, stream, q, k, v, pk, pv, o, H, NH, HD, P, scale);
+        launch_flash2<2>(grid, threads, smem, stream, q, k, v, pk, pv, o, H, NH, HD, P, scale,
+                         ldq, ldkv);
     else if (HD <= 128)
-        launch_flash2<4>(grid, threads, smem, stream, q, k, v, pk, pv, o, H, NH, HD, P, scale);
+        launch_flash2<4>(grid, threads, smem, stream, q, k, v, pk, pv, o, H, NH, HD, P, scale,
+                         ldq, ldkv);
     else if (HD <= 256)
-        launch_flash2<8>(grid, threads, smem, stream, q, k, v, pk, pv, o, H, NH, HD, P, scale);
+        launch_flash2<8>(grid, threads, smem, stream, q, k, v, pk, pv, o, H, NH, HD, P, scale,
+                         ldq, ldkv);
     else {
         std::fprintf(stderr, "attention_flash2: head_dim %d > 256 not supported\n", HD);
         std::exit(1);
     }
     CUDA_CHECK_LAUNCH();
+}
+
+// Contiguous q [W*H, NH, HD], k and v [W*H, HD].
+inline void attention_flash2(const float* q, const float* k, const float* v, const float* pk,
+                             const float* pv, float* o, int W, int H, int NH, int HD, int P,
+                             cudaStream_t stream = 0) {
+    attention_flash2_ld(q, NH * HD, k, v, HD, pk, pv, o, W, H, NH, HD, P, stream);
 }
