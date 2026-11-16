@@ -3,26 +3,24 @@
 // many times to read all its hardware counters). Not a test; run via
 // scripts/profile_ncu.sh.
 //
-// Launch order (ncu IDs follow it):
-//   0 naive   our model, W=1        1 flash  our model, W=1      2 flash2 our model, W=1
-//   3 flash   our model, W=4        4 flash2 our model, W=4
-//   5 flash2  our model, W=16
-//   6 flash   pi0 heads, W=1        7 flash2 pi0 heads, W=1
+// The program prints each launch in order; ncu IDs follow that order. v3a
+// launches two kernels when it splits the keys (main + merge), so each v3a
+// line covers one or two IDs (the merge kernel is attention_merge_kernel).
 
 #include <string>
 
 #include "common.cuh"
 #include "kernels/attention.cuh"
 
-struct Case { const char* name; int W, H, NH, HD, P; bool naive, flash, flash2; };
+struct Case { const char* name; int W, H, NH, HD, P; bool naive, flash, flash2, v3a; };
 
 int main() {
     print_device_info();
     const Case cases[] = {
-        {"our model, W=1", 1, 50, 8, 64, 128, true, true, true},
-        {"our model, W=4", 4, 50, 8, 64, 128, false, true, true},
-        {"our model, W=16", 16, 50, 8, 64, 128, false, false, true},
-        {"pi0 heads, W=1", 1, 50, 8, 256, 816, false, true, true},
+        {"our model, W=1", 1, 50, 8, 64, 128, true, true, true, true},
+        {"our model, W=4", 4, 50, 8, 64, 128, false, true, true, true},
+        {"our model, W=16", 16, 50, 8, 64, 128, false, false, true, true},
+        {"pi0 heads, W=1", 1, 50, 8, 256, 816, false, true, true, true},
     };
     int id = 0;
     for (const Case& c : cases) {
@@ -42,6 +40,7 @@ int main() {
         if (c.naive) run("naive", attention_naive);
         if (c.flash) run("flash", attention_flash);
         if (c.flash2) run("flash2", attention_flash2);
+        if (c.v3a) run("v3a", attention_v3a);
     }
     return 0;
 }
