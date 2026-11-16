@@ -73,7 +73,10 @@ for prec in $PRECS; do
         nsys profile --force-overwrite=true --trace=cuda --capture-range=cudaProfilerApi \
             --capture-range-end=stop -o "prof/$name" \
             ./build/bench_forward "$DATA" "$mode" "$ITERS" "$W" "$prec" | grep "per call"
-        rep=$(ls "prof/$name".nsys-rep "prof/$name".qdrep 2>/dev/null | head -1)
+        # (Not `ls a b | head`: ls fails when one name is missing, and with
+        #  pipefail + set -e that silently ended the script here.)
+        rep="prof/$name.nsys-rep"
+        [[ -f "$rep" ]] || rep="prof/$name.qdrep"     # older nsys versions
         nsys stats --force-export=true --format csv --report cuda_gpu_kern_sum \
             --report cuda_api_sum --output "prof/$name" "$rep" > /dev/null
         echo "-- GPU time per kernel (per call) --"
