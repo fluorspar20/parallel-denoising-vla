@@ -31,6 +31,14 @@ __device__ inline float warp_allreduce_sum(float v) {
     return v;
 }
 
+// Max across the warp; every lane gets it (butterfly, like warp_allreduce_sum).
+__device__ inline float warp_allreduce_max(float v) {
+    for (int mask = 16; mask > 0; mask >>= 1) {
+        v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, mask));
+    }
+    return v;
+}
+
 // Max across the warp; lane 0 holds the result.
 __device__ inline float warp_reduce_max(float v) {
     for (int offset = 16; offset > 0; offset >>= 1) {
