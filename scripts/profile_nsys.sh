@@ -42,9 +42,11 @@ for mode in eager graph; do
     out=prof/forward_${mode}_W${W}
     echo
     echo "================ ${mode}, W=${W} ================"
-    nsys profile --force-overwrite=true --trace=cuda --capture-range=cudaProfilerApi \
+    nsys profile --force-overwrite=true --trace=cuda --capture-range=cudaProfilerApi --capture-range-end=stop \
         -o "$out" ./build/bench_forward "$DATA" "$mode" "$ITERS" "$W"
     rep=$(ls "$out".nsys-rep "$out".qdrep 2>/dev/null | head -1)
+    # --capture-range-end=stop: stop recording at cudaProfilerStop but let the program
+    # finish (the default, stop-shutdown, kills it there, before it prints its timing).
     # Report names changed in newer nsys versions; try the new ones, then the old ones.
     nsys stats --force-export=true --report cuda_gpu_kern_sum --report cuda_api_sum "$rep" \
         || nsys stats --force-export=true --report gpukernsum --report cudaapisum "$rep"
