@@ -84,9 +84,10 @@ struct Model {
     Precision prec = Precision::FP32;   // which GEMM path forward() takes
     bool fuse_qkv = true;               // q, k, v in one GEMM (false: three GEMMs, for ablation)
     // Attention kernel: attn_small for W < attn_large_from_W, attn_large from there on.
-    // Defaults: v3a for one/few steps (needs many blocks), v3b for stacked calls
-    // (needs less shared-memory traffic). Set both equal to compare kernels.
-    AttnKernel attn_small = AttnKernel::V3A;
+    // Default: v3b at every W (measured faster than v3a at W = 1 too: 15.7 vs 21.7 us).
+    // Keep both equal for headline numbers, so the sequential baseline (W = 1) and
+    // the stacked calls use the same, best kernel. Different values = experiments.
+    AttnKernel attn_small = AttnKernel::V3B;
     AttnKernel attn_large = AttnKernel::V3B;
     int attn_large_from_W = 4;
     cublasHandle_t cublas = nullptr;

@@ -1,6 +1,7 @@
 // Attention kernels inside the full model (fused q/k/v, CUDA Graphs).
-// Variants: flash2 everywhere, v3a everywhere, v3b everywhere, and "auto" (the
-// model default: v3a for W < 4, v3b from W = 4 on).
+// Variants: flash2, v3a, v3b everywhere (v3b = model default), and "mixed" (v3a
+// for W < 4, v3b from 4). Note: a mixed variant's ceiling compares stacked v3b
+// calls against a slower v3a baseline, so it flatters Picard; report v3b.
 //   [1] each variant vs PyTorch (fp32 tol 1e-4, bf16 tol 5e-2), and vs flash2
 //   [2] timing: one call and sampler per variant, then W stacked steps per call
 //       with the best-case Picard ceiling d / (R c(W)) for each variant
@@ -30,7 +31,7 @@ static const Variant kVariants[] = {
     {"flash2", AttnKernel::Flash2, AttnKernel::Flash2},
     {"v3a", AttnKernel::V3A, AttnKernel::V3A},
     {"v3b", AttnKernel::V3B, AttnKernel::V3B},
-    {"auto", AttnKernel::V3A, AttnKernel::V3B},
+    {"mixed", AttnKernel::V3A, AttnKernel::V3B},
 };
 constexpr int kNumVariants = 4;
 
@@ -51,7 +52,8 @@ int main(int argc, char** argv) {
     const int n = c.H * c.A;
     cudaStream_t s;
     CUDA_CHECK(cudaStreamCreate(&s));
-    std::printf("auto = v3a for W < %d, v3b from W = %d\n", m.attn_large_from_W, m.attn_large_from_W);
+    std::printf("mixed = v3a for W < %d, v3b from W = %d (its ceiling flatters Picard)\n",
+                m.attn_large_from_W, m.attn_large_from_W);
 
     const HostTensor noise = ds.load("noise");
     const HostTensor ref_v0 = ds.load("ref.step0.velocity");
