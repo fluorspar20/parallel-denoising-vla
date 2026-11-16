@@ -2,6 +2,8 @@
 // softmax (attention) and the Picard convergence check.
 #pragma once
 
+#include <cmath>
+
 #include "common.cuh"
 
 // Sum `v` across the 32 threads of a warp. After the call, lane 0 holds the total.
@@ -17,6 +19,44 @@ __device__ inline float warp_reduce_sum(float v) {
     for (int offset = 16; offset > 0; offset >>= 1) {
         v += __shfl_down_sync(0xffffffffu, v, offset);
     }
+    return v;
+}
+
+// Like warp_reduce_sum, but EVERY lane ends up with the total (butterfly
+// pattern: lane i swaps with lane i^16, i^8, ... so no lane is left out).
+__device__ inline float warp_allreduce_sum(float v) {
+    for (int mask = 16; mask > 0; mask >>= 1) {
+        v += __shfl_xor_sync(0xffffffffu, v, mask);
+    }
+    return v;
+}
+
+// Max across the warp; lane 0 holds the result.
+__device__ inline float warp_reduce_max(float v) {
+    for (int offset = 16; offset > 0; offset >>= 1) {
+        v = fmaxf(v, __shfl_down_sync(0xffffffffu, v, offset));
+    }
+    return v;
+}
+
+// Max across the block; every thread gets it. Same rules as block_reduce_sum.
+__device__ inline float block_reduce_max(float v) {
+    __shared__ float warp_maxes[32];
+    const int lane = threadIdx.x & 31;
+    const int warp = threadIdx.x >> 5;
+    const int num_warps = blockDim.x >> 5;
+
+    v = warp_reduce_max(v);
+    if (lane == 0) warp_maxes[warp] = v;
+    __syncthreads();
+    if (warp == 0) {
+        v = (lane < num_warps) ? warp_maxes[lane] : -INFINITY;
+        v = warp_reduce_max(v);
+        if (lane == 0) warp_maxes[0] = v;
+    }
+    __syncthreads();
+    v = warp_maxes[0];
+    __syncthreads();
     return v;
 }
 
