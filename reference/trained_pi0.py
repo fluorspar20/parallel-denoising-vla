@@ -225,7 +225,10 @@ def summarise_dir(out):
     summary = summarise(rows)
     write_csv(os.path.join(out, "summary.csv"), summary)
     ds = sorted({s["d"] for s in summary})
-    plot(summary, out, d=10 if 10 in ds else ds[0], init="copy", plot_W=[2, 5, 10])
+    try:
+        plot(summary, out, d=10 if 10 in ds else ds[0], init="copy", plot_W=[2, 5, 10])
+    except ImportError as e:   # the Euler venv may lack matplotlib; the table below still prints
+        print(f"plots skipped ({e}); run --summarise locally to draw them")
     n_obs = len({(r["obs"], r["noise_seed"]) for r in rows})
     print(f"{n_obs} observation/noise pairs; summary -> {out}/summary.csv")
     print(f"{'d':>3} {'W':>3} {'init':>11} {'tol':>7} | {'R med':>5} {'[min,max]':>9} | {'act err':>8} | {'speedup':>7}")

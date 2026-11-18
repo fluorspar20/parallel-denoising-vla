@@ -57,7 +57,7 @@ if [[ ! -x "$VENV/bin/python" ]]; then
 fi
 "$VENV/bin/pip" install -q --upgrade pip
 # pi extra = transformers 5.22.x etc.; dataset extra = LeRobotDataset. Linux torch wheels include CUDA.
-"$VENV/bin/pip" install -q "lerobot[pi,dataset] @ git+https://github.com/huggingface/lerobot.git"
+"$VENV/bin/pip" install -q "lerobot[pi,dataset] @ git+https://github.com/huggingface/lerobot.git" matplotlib
 "$VENV/bin/python" -c "import lerobot, torch, transformers; print('lerobot', lerobot.__version__, \
 'torch', torch.__version__, 'transformers', transformers.__version__); \
 assert torch.cuda.is_available(), 'torch cannot see the GPU'; print('GPU:', torch.cuda.get_device_name(0))"

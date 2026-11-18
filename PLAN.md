@@ -1,9 +1,9 @@
 # Project plan (v1): parallel denoising steps (Picard + prefix sum) for a VLA action expert
 
 Status: **Phase 1 done** (best sequential baseline 5.29 ms/chunk, bf16 + CUDA Graphs; c(W) measured for W = 1..5,
-c(5) = 1.70). **Phase 2 in progress (the go/no-go)**: on random weights R = 5-7 at d = 10, i.e. a predicted speedup of
-at most ~1.3x (tol 1e-1) and ~1.05-1.1x at usable tolerances (`docs/phase2/summary.md`). Trained-pi0 R (scripts ready,
-to run on Euler) decides whether there is a result.
+c(5) = 1.70). **Phase 2 (the go/no-go)**: R = 5-8 at d = 10 on both random weights and trained pi0
+(`lerobot/pi0_libero_base`, 16 LIBERO frames), i.e. a predicted speedup of at most ~1.2-1.3x (tol 1e-1) and ~1.0-1.1x at
+usable tolerances: plain Picard is a no-go at d = 10 (`docs/phase2/summary.md`). Next: previous-chunk warm start.
 
 Goal (proposal): run several flow-matching denoising steps in one batched network call, fix them with a parallel prefix sum,
 repeat until converged (Picard), in our own CUDA kernels; report call cost vs W, rounds R to converge, and end-to-end speedup `d / (R*c)`.

@@ -10,10 +10,10 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
   action chunk (2.12x faster than our first version); best-case Picard ceiling 2.6–2.9x at
   W = 5 if R = 2. Read `docs/phase1/summary.md` first, `docs/phase1/deep-dive.md` for
   every number, kernel decision and pitfall.
-- **Phase 2 (Picard in PyTorch, measure R): in progress.** Random weights: R = 5–7 at d = 10,
-  predicted speedup ≤ ~1.3x. Trained pi0 (LeRobot) run is set up for Euler
-  (`scripts/setup_pi0_env.sh`, `scripts/run_pi0_study.sh`). Read `docs/phase2/summary.md`.
-  Then Phase 3 (Picard in CUDA). Phase plan: `PLAN.md`.
+- **Phase 2 (Picard in PyTorch, measure R): main study done.** R = 5–8 at d = 10 on random
+  weights and on trained pi0 (`lerobot/pi0_libero_base`, Euler job 122813): predicted speedup
+  ≤ ~1.2–1.3x, ~1.0–1.1x at usable tolerances (no-go for plain Picard). Open: previous-chunk
+  warm start. Read `docs/phase2/summary.md`. Then Phase 3 (Picard in CUDA). Plan: `PLAN.md`.
 - Open team decisions: GEMM of record (proposal: cuBLAS), main precision (proposal: bf16
   weights/inputs with fp32 accumulation).
 
