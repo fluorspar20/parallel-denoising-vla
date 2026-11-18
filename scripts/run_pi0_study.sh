@@ -15,13 +15,13 @@
 #
 # Timing is not measured here (only R), so any GPU model is fine: no check_gpu.sh.
 # fp32 pi0 needs ~14 GB of GPU memory and loading needs ~16 GB of CPU memory (hence --mem=32G).
-# Everything was downloaded by the setup job, so run offline (no surprise downloads or hangs).
+# The setup job downloaded everything, but LeRobotDataset still asks the Hub for the dataset's
+# version tag, so this job needs internet (Euler's compute nodes have it; the setup job checks).
 # Set HF_HOME / PI0_VENV the same way as for the setup job if you changed them there.
 
 set -eo pipefail
 
 VENV=${PI0_VENV:-$HOME/pdvla-pi0-venv}
-export HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-1}
 
 if [[ ! -x "$VENV/bin/python" ]]; then
     echo "No venv at $VENV: run  sbatch scripts/setup_pi0_env.sh  first." >&2
