@@ -68,6 +68,50 @@ class Hook:
         return self.out
 
 
+EXPERT_PARAM_MARKERS = ("gemma_expert", "action_in_proj", "action_out_proj", "action_time_mlp", "state_proj")
+
+
+def verify_weights(policy, path):
+    """Check that the policy's parameters are the checkpoint's, tensor by tensor.
+
+    LeRobot's PI0Policy.from_pretrained catches load errors, prints a warning and returns the
+    model anyway, possibly with random weights. A Phase 2 result on random weights mislabelled as
+    trained would be worthless, so we compare every checkpoint tensor with the loaded parameter,
+    mapping keys the way from_pretrained does (time_mlp_* -> action_time_mlp_*, "model." prefix).
+    Stops if any tensor differs, or if an action-expert parameter is not in the checkpoint.
+    """
+    from safetensors import safe_open
+
+    params = dict(policy.named_parameters())
+    checked, bad = set(), []
+    with safe_open(path, framework="pt") as f:
+        for key in f.keys():
+            k = key
+            if k.startswith("time_mlp_in."):
+                k = k.replace("time_mlp_in.", "action_time_mlp_in.")
+            elif k.startswith("time_mlp_out."):
+                k = k.replace("time_mlp_out.", "action_time_mlp_out.")
+            if not k.startswith("model."):
+                k = "model." + k
+            p = params.get(k)
+            if p is None:
+                continue
+            t = f.get_tensor(key)
+            if t.shape != p.shape or not torch.equal(t.to(p.dtype), p.detach().cpu()):
+                bad.append(k)
+            checked.add(k)
+    uncovered = [n for n in params if n not in checked]
+    expert_uncovered = [n for n in uncovered if any(m in n for m in EXPERT_PARAM_MARKERS)]
+    n_expert = sum(1 for n in params if any(m in n for m in EXPERT_PARAM_MARKERS))
+    n_bad_expert = sum(1 for n in bad if any(m in n for m in EXPERT_PARAM_MARKERS))
+    print(f"weight check: {len(checked) - len(bad)}/{len(params)} parameters equal the checkpoint "
+          f"({n_expert - len(expert_uncovered) - n_bad_expert}/{n_expert} action-expert); "
+          f"{len(bad)} differ; not in checkpoint: {uncovered[:5]}{' ...' if len(uncovered) > 5 else ''}",
+          flush=True)
+    if bad or expert_uncovered or n_expert == 0:
+        raise SystemExit(f"weight check failed: differ {bad[:5]}, expert params missing {expert_uncovered[:5]}")
+
+
 def straightness(f, xs, d):
     """How much the velocity changes along the trajectory (see the Phase 2 notes):
     cosine of each step's velocity with step 0's, and |dv|/|v| per |dx|/|x| at step 0."""
@@ -91,7 +135,13 @@ def run(args):
     dev = torch.device(args.device)
     t_start = time.time()
     hook = Hook()
-    policy = PI0Policy.from_pretrained(args.model).to(dev).eval()
+    # strict=False: the checkpoint carries 6 old normalisation buffers the current class does not
+    # have (normalisation now lives in the processor). With strict=True LeRobot raises internally,
+    # prints "Could not load state dict" and continues; verify_weights checks the result either way.
+    policy = PI0Policy.from_pretrained(args.model, strict=False)
+    from transformers.utils import cached_file
+    verify_weights(policy, cached_file(args.model, "model.safetensors"))
+    policy = policy.to(dev).eval()
     pre, _ = make_pre_post_processors(policy.config, args.model,
                                       preprocessor_overrides={"device_processor": {"device": str(dev)}})
     ds = LeRobotDataset(args.dataset, episodes=args.episodes)
