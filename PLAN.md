@@ -1,39 +1,88 @@
-# Project plan (v0): parallel denoising steps (Picard + prefix sum) for a VLA action expert
+# Project plan (v1): parallel denoising steps (Picard + prefix sum) for a VLA action expert
 
-Status: **Phase 1 done** (results: `docs/phase1/summary.md`, details: `docs/phase1/deep-dive.md`); Phase 2 next.
+Status: **Phase 1 done** (best sequential baseline 5.29 ms/chunk, bf16 + CUDA Graphs; c(W) measured for W = 1..5,
+c(5) = 1.70). **Phase 2 in progress (the go/no-go)**: on random weights R = 5-7 at d = 10, i.e. a predicted speedup of
+at most ~1.3x (tol 1e-1) and ~1.05-1.1x at usable tolerances (`docs/phase2/summary.md`). Trained-pi0 R (scripts ready,
+to run on Euler) decides whether there is a result.
 
 Goal (proposal): run several flow-matching denoising steps in one batched network call, fix them with a parallel prefix sum,
 repeat until converged (Picard), in our own CUDA kernels; report call cost vs W, rounds R to converge, and end-to-end speedup `d / (R*c)`.
-Target GPU: RTX 4000 Ada class, Euler `instruction` partition (45 min/job). The course deadline is not in the proposal; fit phases to it.
+Target GPU: RTX 4000 Ada class, Euler `instruction` partition (45 min/job).
 
-## Phase 1 - Fair, profiled sequential baseline
-- **Done.** bf16 baseline 5.29 ms per action chunk; fp32 at 1.95x the memory-bound ideal. Measured roofline: 302 GB/s DRAM, ~11-13.5 TFLOP/s fp32 (ridge ~45 FLOP/byte), >= 53 TFLOP/s bf16 tensor cores, >= 1.4 TB/s L2. Open: GEMM of record, benchmark harness (medians).
+Scope assumptions (state these in the report):
+- **Batch size 1** (one robot, one observation per chunk). With large batches the GPU is already busy and batching steps gains little.
+- **Speedup applies to the action expert only.** The VLM prefix (images + language) runs once per chunk and is not affected by Picard.
+  Report both the expert-only speedup and the whole-model speedup (Amdahl, using a measured or cited VLM prefix time), since the
+  proposal's motivation quotes ~100 ms for a full pi0 call.
+
+## Schedule and owners
+Course deadline: **TBD (fill in)**. Phase 2 has priority now; Phase 3 CUDA work can start in parallel since it is needed either way.
+
+| Phase | Owner(s) | Target date |
+|---|---|---|
+| 1 - Baseline | done (`phase1`) | done |
+| 2 - Picard reference + convergence | TBD | TBD |
+| 3 - Batched CUDA + Picard kernels | TBD | TBD |
+| 4 - Precision, optimisation, cost breakdown | TBD | TBD |
+| 5 - Large model, report, demo | TBD | TBD |
+
+## Definitions (used by every phase)
+- **Picard round**: one batched network call over the current window of W steps, then scan, update, and convergence check.
+  With window start s, `x_k^{r+1} = x_s + sum_{j=s}^{k-1} dt_j * v(x_j^r, t_j)` for k in (s, s+W].
+- **R** = total number of batched network calls until the whole trajectory has converged, **including the final round that only
+  confirms convergence**. Sequential sampling has R = d with W = 1. Lower bound: R >= max(2, ceil(d/W)).
+- **Convergence test**: step k has converged when `max |x_k^{r+1} - x_k^r| / scale < tol`, with `scale` = the action range
+  (or the std of x_0). The window slides to the first step that has not converged.
+- **Accuracy metric**: final action error vs the sequential sampler (max-abs and RMS over the chunk), reported for every tolerance.
+
+## Phase 1 - Fair, profiled sequential baseline (done)
+- **Done.** bf16 baseline 5.29 ms per action chunk; fp32 at 1.95x the memory-bound ideal. Measured roofline: 302 GB/s DRAM, ~11-13.5 TFLOP/s fp32 (ridge ~45 FLOP/byte), >= 53 TFLOP/s bf16 tensor cores, >= 1.4 TB/s L2. Open: GEMM of record, benchmark harness (medians). Results: `docs/phase1/summary.md`, details: `docs/phase1/deep-dive.md`.
 - PyTorch pi0-style action expert (ground truth) + sequential Euler sampler; export weights/inputs/reference outputs to raw `.bin`.
 - CUDA model + sequential sampler: naive and shared-memory tiled GEMM, RMSNorm, RoPE, multi-query attention, GeGLU; validate per layer and end to end against PyTorch.
 - Profile (`nsys`, `ncu`, per-kernel timing), measure the GPU roofline (bandwidth, fp32 FLOP/s, ridge point).
 - CUDA Graphs and fusion of small kernels, applied to both samplers (ablation ladder: sequential -> +graphs/fusion -> Picard).
 - Decide which GEMM is the experiment of record (own tiled vs cuBLAS vs improved own kernel).
+  Whatever the decision, **the own tiled GEMM's c(W) curve is still reported**: it is a proposal deliverable.
 - Exit: baseline within ~2x of the memory-bound ideal, or a profile-backed explanation of the gap.
 
-## Phase 2 - Picard algorithm in PyTorch + convergence study (no GPU needed)
-- Picard reference: batched step evaluation, `cumsum` fix, sliding window of W steps, convergence test.
-- Measure R vs tolerance, W, d, and initial guess.
-- Measure R on trained weights (SmolVLA / pi0 via lerobot), compare with random weights.
-- Cost model `speedup = d / (R * c(W))`. 
-- Deliverable: R tables/plots and a go/no-go note; Picard reference trajectories for CUDA validation.
+## Phase 2 - Picard algorithm in PyTorch + convergence study (priority now; GPU optional)
+- Picard reference: batched step evaluation, `cumsum` fix starting from the window's first state x_s (not x_0), sliding window of W steps,
+  convergence test as defined above. New steps entering the window are initialised by copying the last converged state.
+- Measure R vs tolerance (1e-2 .. 1e-6), vs W, vs d, and vs initial guess (copy x_s; previous chunk's trajectory).
+- **Sweep d = 10, 16, 20 (and more if cheap).** pi0 and SmolVLA use d = 10, so a Picard window larger than d is meaningless:
+  for d = 10 only W <= 10 is a Picard configuration; the W = 1..16 c(W) sweep beyond d is a cost-only measurement.
+- Measure R on **trained weights**, primarily **pi0** (its Gemma-300M action expert has the same architecture as our CUDA model:
+  MQA, RoPE, RMSNorm, GeGLU), on recorded observations from a named LeRobot dataset (**TBD: pick one the checkpoint was trained on**).
+  SmolVLA as a secondary check only (its expert has a different layout). Compare with random-weight R.
+- Cost model `speedup = d / (R * c(W))`.
+- Deliverable: R-vs-tolerance / R-vs-W / R-vs-d tables and plots, action error per tolerance; go/no-go note;
+  Picard reference trajectories for CUDA validation.
 
 ## Phase 3 - Batched multi-step CUDA + Picard kernels
 - Batching: W independent sequences per call, shared prefix K/V, per-sequence attention, RoPE position and time embedding.
-- Scan kernel (prefix sum over the step axis), reduction kernel (convergence / window frontier), Picard sampler (<= d rounds reproduces sequential exactly).
+- Scan kernel (prefix sum over the step axis, starting from x_s), reduction kernel (convergence / window frontier), Picard sampler.
+  The scan is small (<= 16 steps x H*A = 50*32 values) and will be launch-bound, so also build a **fused scan + update + reduction kernel**
+  and compare it with the separate kernels. Optionally benchmark the standalone scan at larger sizes so it stands on its own as a course kernel.
+- **Control flow on the GPU:** the window position depends on the reduction result every round. Pick and measure one of:
+  (a) CUDA Graph conditional nodes (CUDA 12.4+, device-side loop), (b) one graph per round + one host sync per round,
+  (c) a fixed number of rounds per graph. This is what makes CUDA Graphs apply to the Picard sampler, not only the sequential one.
 - Validate: W-batched == W single calls; scan vs `torch.cumsum`; Picard vs PyTorch Picard and vs sequential.
+  Running exactly d rounds must reproduce the sequential output **to fp tolerance** (not bitwise: the scan reorders the sums,
+  bf16 rounding, and cuBLAS may pick different kernels for different M).
 
 ## Phase 4 - Precision, optimisation, cost breakdown
 - Call cost c(W) sweep (W = 1..16) per kernel, with/without graphs, own GEMM vs cuBLAS. 
 - fp16/bf16 weights with fp32 accumulate (cuBLAS `GemmEx`, then own tensor-core GEMM if time).
 - time scan, reduction, convergence check, host sync and extra rounds separately; net speedup including all overheads.
-- Optional: fused attention/norm kernels, OpenMP CPU port, smarter initial guess.
+- **OpenMP CPU baseline** (proposal lists OpenMP/vectorisation as a course topic): at least the sequential sampler or the scan + reduction
+  on the CPU with OpenMP, compared with the GPU version. A full CPU port of the model stays optional.
+- Optional: fused attention/norm kernels, smarter initial guess.
 
 ## Phase 5 - Large-model evaluation, report, demo
-- pi0-sized action expert (~300M parameters); re-run correctness and sweeps at 2-3 model sizes.
+- pi0-sized action expert (~300M parameters) that **matches pi0's Gemma-300M expert exactly and loads real pi0 weights**, with the prefix
+  K/V cache computed by pi0's VLM on the Phase 2 dataset, so that R is measured inside our own CUDA Picard sampler (R and c(W) from the same model).
+- Use a **realistic prefix length** (pi0: ~800 image + language tokens; the Phase 1 preset uses 128), since attention cost grows with it.
+- Re-run correctness and sweeps at 2-3 model sizes.
 - speedup vs tolerance vs action-error figure.
+- Report expert-only and whole-model (Amdahl) speedup, batch size 1.
 - Final plots, README, reproducible `sbatch` scripts, report and presentation. Honest statement if speedup is modest or absent.
