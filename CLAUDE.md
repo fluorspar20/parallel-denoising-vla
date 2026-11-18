@@ -10,8 +10,10 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
   action chunk (2.12x faster than our first version); best-case Picard ceiling 2.6–2.9x at
   W = 5 if R = 2. Read `docs/phase1/summary.md` first, `docs/phase1/deep-dive.md` for
   every number, kernel decision and pitfall.
-- **Next: Phase 2** (Picard in PyTorch on CPU, measure R). Then Phase 3 (Picard in CUDA).
-  Phase plan: `PLAN.md`.
+- **Phase 2 (Picard in PyTorch, measure R): in progress.** Random weights: R = 5–7 at d = 10,
+  predicted speedup ≤ ~1.3x. Trained pi0 (LeRobot) run is set up for Euler
+  (`scripts/setup_pi0_env.sh`, `scripts/run_pi0_study.sh`). Read `docs/phase2/summary.md`.
+  Then Phase 3 (Picard in CUDA). Phase plan: `PLAN.md`.
 - Open team decisions: GEMM of record (proposal: cuBLAS), main precision (proposal: bf16
   weights/inputs with fp32 accumulation).
 
@@ -22,6 +24,10 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
 | `reference/model.py` | PyTorch ground truth: `Config`, `PRESETS` (tiny / small / pi0), `forward`, building blocks |
 | `reference/sampler.py` | Sequential Euler sampler (`dt = -1/d`, t from 1 to 0) |
 | `reference/export.py` | Writes weights, inputs and reference outputs as raw fp32 `.bin` + `manifest.txt` + `config.txt` into `data/<preset>/` (not in git) |
+| `reference/picard.py` | Sliding-window Picard: `picard_solve(f, x0, d, W, tol, init)` for any velocity function; `picard(...)` for our model. Tests: `test_picard.py` (`python -m pytest -q` in `reference/`) |
+| `reference/study_convergence.py` | Phase 2 sweep (tol × W × d × init) on our model → `results/phase2/<preset>/` CSVs + plots |
+| `reference/export_picard.py` | Round-by-round Picard reference trajectories as `.bin` for the Phase 3 CUDA sampler |
+| `reference/trained_pi0.py` | R on LeRobot's trained pi0 (hooks `modeling_pi0.euler_integrate`); run via `scripts/run_pi0_study.sh` |
 | `cuda/common.cuh` | `CUDA_CHECK`, `Dataset`, `DeviceArray<T>`, `compare`, `GpuTimer`, `time_us` |
 | `cuda/kernels/*.cuh` | gemm (naive/tiled/cuBLAS), convert, reduce, rmsnorm, rope, attention (naive, flash, flash2, v3a, v3b), geglu, elementwise, axpy |
 | `cuda/model/model.cuh` | `Model`, `Workspace`, `forward(...)`, `sample_euler(...)`, `CudaGraph` |
