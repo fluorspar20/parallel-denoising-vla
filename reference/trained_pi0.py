@@ -125,33 +125,76 @@ def straightness(f, xs, d):
     return cos, sens
 
 
-def run(args):
-    from lerobot.datasets.lerobot_dataset import LeRobotDataset
-    from lerobot.policies.factory import make_pre_post_processors
-    from lerobot.policies.pi0 import PI0Policy
-    import lerobot
+class Pi0:
+    """Loaded pi0 + processor + dataset, with the euler_integrate hook installed.
 
-    torch.set_grad_enabled(False)
-    dev = torch.device(args.device)
+    pi0.velocity(frame_index, noise_seed) runs LeRobot's own sampler on that frame (the reference)
+    and returns (f, x0, seq): our velocity function f(x [n,H,A], ks [n]) for the given d, the noise
+    x0 [H, A], and the sequential trajectory (our W = 1 run, self-checked against LeRobot's).
+    """
+
+    def __init__(self, args):
+        from lerobot.datasets.lerobot_dataset import LeRobotDataset
+        from lerobot.policies.factory import make_pre_post_processors
+        from lerobot.policies.pi0 import PI0Policy
+        from transformers.utils import cached_file
+        import lerobot
+
+        torch.set_grad_enabled(False)
+        self.dev = torch.device(args.device)
+        t0 = time.time()
+        self.hook = Hook()
+        # strict=False: the checkpoint carries 6 old normalisation buffers the current class does not
+        # have (normalisation now lives in the processor). With strict=True LeRobot raises internally,
+        # prints "Could not load state dict" and continues; verify_weights checks the result either way.
+        policy = PI0Policy.from_pretrained(args.model, strict=False)
+        verify_weights(policy, cached_file(args.model, "model.safetensors"))
+        self.policy = policy.to(self.dev).eval()
+        self.pre, _ = make_pre_post_processors(
+            policy.config, args.model, preprocessor_overrides={"device_processor": {"device": str(self.dev)}})
+        self.ds = LeRobotDataset(args.dataset, episodes=args.episodes)
+        cfg = policy.config
+        self.H, self.A = cfg.chunk_size, cfg.max_action_dim
+        self.a_real = cfg.output_features["action"].shape[0]
+        self.d0 = cfg.num_inference_steps
+        print(f"lerobot {getattr(lerobot, '__version__', '?')}, model {args.model}, dtype "
+              f"{next(policy.parameters()).dtype}, chunk {self.H}x{self.A} (real action dim {self.a_real}), "
+              f"d = {self.d0}, {len(self.ds)} frames, load {time.time() - t0:.0f}s", flush=True)
+
+    def episode_of(self, item):
+        return int(item["episode_index"])
+
+    def denoise_fn(self, item, noise_seed):
+        """Run LeRobot's sampler on a dataset item; return its velocity fn, x0 and LeRobot's actions."""
+        batch = self.pre(dict(item))
+        g = torch.Generator(device=self.dev).manual_seed(noise_seed)
+        noise = torch.randn(1, self.H, self.A, generator=g, device=self.dev)
+        actions = self.policy.predict_action_chunk(batch, noise=noise)      # LeRobot's own loop
+        return self.hook.fn, noise[0].float(), actions[0].float()
+
+    def velocity(self, fn, d):
+        dev = self.dev
+
+        def f(x, ks):   # our step k is at t = 1 + k * (-1/d), as in euler_integrate
+            return torch.cat([fn(x[i:i + 1], torch.full((1,), 1.0 + int(k) * (-1.0 / d),
+                                                            device=dev, dtype=torch.float32))
+                              for i, k in enumerate(ks)]).float()
+        return f
+
+    def sequential(self, f, x0, d, lerobot_actions=None):
+        """Our W = 1 run (== sequential Euler); self-checked against LeRobot's output when given."""
+        seq = picard_solve(f, x0, d, 1, 0.0)
+        if lerobot_actions is not None and d == self.d0:
+            check = rel(seq.xs[-1, :, :self.a_real], lerobot_actions)
+            if check > 1e-4:
+                raise SystemExit(f"self-check failed: our sequential != LeRobot's (rel {check:.2e})")
+        return seq
+
+
+def run(args):
     t_start = time.time()
-    hook = Hook()
-    # strict=False: the checkpoint carries 6 old normalisation buffers the current class does not
-    # have (normalisation now lives in the processor). With strict=True LeRobot raises internally,
-    # prints "Could not load state dict" and continues; verify_weights checks the result either way.
-    policy = PI0Policy.from_pretrained(args.model, strict=False)
-    from transformers.utils import cached_file
-    verify_weights(policy, cached_file(args.model, "model.safetensors"))
-    policy = policy.to(dev).eval()
-    pre, _ = make_pre_post_processors(policy.config, args.model,
-                                      preprocessor_overrides={"device_processor": {"device": str(dev)}})
-    ds = LeRobotDataset(args.dataset, episodes=args.episodes)
-    cfg = policy.config
-    H, A = cfg.chunk_size, cfg.max_action_dim
-    a_real = cfg.output_features["action"].shape[0]
-    d0 = cfg.num_inference_steps
-    print(f"lerobot {getattr(lerobot, '__version__', '?')}, model {args.model}, dtype "
-          f"{next(policy.parameters()).dtype}, chunk {H}x{A} (real action dim {a_real}), "
-          f"d = {d0}, {len(ds)} frames, load {time.time() - t_start:.0f}s", flush=True)
+    pi0 = Pi0(args)
+    ds, a_real = pi0.ds, pi0.a_real
 
     os.makedirs(args.out, exist_ok=True)
     runs_path = os.path.join(args.out, "runs.csv")
@@ -171,24 +214,12 @@ def run(args):
         if time.time() - t_start > args.time_limit * 60:
             print(f"time limit reached after {obs} observations; results so far are saved", flush=True)
             break
-        batch = pre(dict(ds[fi]))
+        item = ds[fi]
         for ns in args.noise_seeds:
-            g = torch.Generator(device=dev).manual_seed(ns)
-            noise = torch.randn(1, H, A, generator=g, device=dev)
-            lerobot_actions = policy.predict_action_chunk(batch, noise=noise)   # LeRobot's own loop
-            fn, x0 = hook.fn, noise[0].float()
-
+            fn, x0, lerobot_actions = pi0.denoise_fn(item, ns)
             for d in args.d:
-                def f(x, ks, d=d):   # our step k is at t = 1 + k * (-1/d), as in euler_integrate
-                    return torch.cat([fn(x[i:i + 1], torch.full((1,), 1.0 + int(k) * (-1.0 / d),
-                                                                    device=dev, dtype=torch.float32))
-                                      for i, k in enumerate(ks)]).float()
-
-                seq = picard_solve(f, x0, d, 1, 0.0)           # == sequential Euler
-                if d == d0:
-                    check = rel(seq.xs[-1, :, :a_real], lerobot_actions[0].float())
-                    if check > 1e-4:
-                        raise SystemExit(f"self-check failed: our sequential != LeRobot's (rel {check:.2e})")
+                f = pi0.velocity(fn, d)
+                seq = pi0.sequential(f, x0, d, lerobot_actions)
                 cos, sens = straightness(f, seq.xs, d)
                 diag_w.writerow([args.model, obs, fi, ns, d, f"{sens:.4f}", " ".join(f"{c:.3f}" for c in cos)])
                 for W in [w for w in args.W if w <= d]:
