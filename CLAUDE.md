@@ -12,8 +12,10 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
   every number, kernel decision and pitfall.
 - **Phase 2 (Picard in PyTorch, measure R): main study done.** R = 5–8 at d = 10 on random
   weights and on trained pi0 (`lerobot/pi0_libero_base`, Euler job 122813): predicted speedup
-  ≤ ~1.2–1.3x, ~1.0–1.1x at usable tolerances (no-go for plain Picard). Open: previous-chunk
-  warm start. Read `docs/phase2/summary.md`. Then Phase 3 (Picard in CUDA). Plan: `PLAN.md`.
+  ≤ ~1.2–1.3x, ~1.0–1.1x at usable tolerances (no-go for plain Picard). Warm start from the
+  previous call (`reference/warmstart.py`): median 1.8–3.6x predicted when re-planning every
+  ≤ 5 frames, nothing at 50; worst case unchanged. Open: safer convergence test. Read
+  `docs/phase2/summary.md`. Then Phase 3 (Picard in CUDA). Plan: `PLAN.md`.
 - Open team decisions: GEMM of record (proposal: cuBLAS), main precision (proposal: bf16
   weights/inputs with fp32 accumulation).
 
@@ -27,7 +29,8 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
 | `reference/picard.py` | Sliding-window Picard: `picard_solve(f, x0, d, W, tol, init)` for any velocity function; `picard(...)` for our model. Tests: `test_picard.py` (`python -m pytest -q` in `reference/`) |
 | `reference/study_convergence.py` | Phase 2 sweep (tol × W × d × init) on our model → `results/phase2/<preset>/` CSVs + plots |
 | `reference/export_picard.py` | Round-by-round Picard reference trajectories as `.bin` for the Phase 3 CUDA sampler |
-| `reference/trained_pi0.py` | R on LeRobot's trained pi0 (hooks `modeling_pi0.euler_integrate`); run via `scripts/run_pi0_study.sh` |
+| `reference/trained_pi0.py` | R on LeRobot's trained pi0 (hooks `modeling_pi0.euler_integrate`; `Pi0` class shared with warmstart); run via `scripts/run_pi0_study.sh` |
+| `reference/warmstart.py` | Warm start: Picard at frame i + gap from the call at frame i (4 initial guesses); `--backend small` locally, `scripts/run_pi0_warmstart.sh` on Euler |
 | `cuda/common.cuh` | `CUDA_CHECK`, `Dataset`, `DeviceArray<T>`, `compare`, `GpuTimer`, `time_us` |
 | `cuda/kernels/*.cuh` | gemm (naive/tiled/cuBLAS), convert, reduce, rmsnorm, rope, attention (naive, flash, flash2, v3a, v3b), geglu, elementwise, axpy |
 | `cuda/model/model.cuh` | `Model`, `Workspace`, `forward(...)`, `sample_euler(...)`, `CudaGraph` |
