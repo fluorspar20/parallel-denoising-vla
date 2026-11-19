@@ -14,7 +14,7 @@ import pytest
 import torch
 
 from model import PRESETS, init_params, make_context
-from picard import picard, rel_err, velocities
+from picard import picard, picard_solve, rel_err, velocities
 from sampler import sample_euler
 
 torch.set_grad_enabled(False)
@@ -108,3 +108,42 @@ def test_bad_arguments():
         picard(p, ctx, cfg, W=5, tol=1e-3)
     with pytest.raises(ValueError):
         picard(p, ctx, cfg, W=2, tol=1e-3, init="nope")
+
+
+# ---- stricter convergence tests: confirm, err_dims ----
+
+@pytest.mark.parametrize("W", [3, 10])
+def test_confirm_two_is_stricter_and_still_exact_at_tol_zero(W):
+    cfg, p, ctx = setup(d=10)
+    xs_seq, _ = sample_euler(p, ctx, cfg)
+    for tol in (1e-1, 1e-2):
+        r1 = picard(p, ctx, cfg, W=W, tol=tol, confirm=1)
+        r2 = picard(p, ctx, cfg, W=W, tol=tol, confirm=2)
+        assert r1.rounds <= r2.rounds <= cfg.num_steps
+        starts = [s for s, _ in r2.windows]
+        assert all(b > a for a, b in zip(starts, starts[1:]))
+    r0 = picard(p, ctx, cfg, W=W, tol=0.0, confirm=2)
+    assert rel_err(r0.xs, xs_seq) < FP32_TOL
+
+
+def test_err_dims_only_checks_the_chosen_dims():
+    # Velocity is zero on dims 0..3 and depends on x on dims 4..: measuring only dims 0..3
+    # sees no change at all, so a full window is accepted after one round.
+    g = torch.Generator().manual_seed(0)
+    M = torch.randn(8, 8, generator=g)
+
+    def f(x, ks):
+        v = torch.tanh(x @ M)
+        v[..., :4] = 0
+        return v
+    x0 = torch.randn(5, 8, generator=g)
+    only_static = picard_solve(f, x0, 10, 10, 1e-3, err_dims=slice(0, 4))
+    all_dims = picard_solve(f, x0, 10, 10, 1e-3)
+    assert only_static.rounds == 1
+    assert all_dims.rounds > 1
+
+
+def test_confirm_must_be_positive():
+    cfg, p, ctx = setup(d=4)
+    with pytest.raises(ValueError):
+        picard(p, ctx, cfg, W=2, tol=1e-3, confirm=0)

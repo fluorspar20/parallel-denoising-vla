@@ -36,9 +36,18 @@ from picard import picard_solve, rel_err as rel, velocities
 from study_convergence import predicted_speedup
 
 INITS = ["cold", "prev_traj", "prev_interp", "prev_interp_shift"]
-FIELDS = ["backend", "anchor", "frame_prev", "frame", "episode", "gap", "noise_seed", "d", "init", "W",
-          "tol", "R", "nfe", "action_err", "action_err_real", "guess_err", "chunk_change",
+FIELDS = ["backend", "anchor", "frame_prev", "frame", "episode", "gap", "noise_seed", "d", "init", "rule",
+          "W", "tol", "R", "nfe", "action_err", "action_err_real", "guess_err", "chunk_change",
           "speedup_pred", "windows"]
+DEFAULT_RULE = "all:1"   # dims:confirm. dims = all (32) or real (pi0's 7); confirm = rounds in a row
+
+
+def parse_rule(rule, a_real):
+    """'all:1' / 'real:2' -> (err_dims, confirm) for picard_solve."""
+    dims, confirm = rule.split(":")
+    if dims not in ("all", "real"):
+        raise ValueError(f"rule {rule!r}: dims must be 'all' or 'real'")
+    return (None if dims == "all" else slice(0, a_real)), int(confirm)
 
 
 def warm_inits(xs_prev, x0, d, gap):
@@ -54,24 +63,26 @@ def warm_inits(xs_prev, x0, d, gap):
     return {"prev_traj": xs_prev.clone(), "prev_interp": line(a_prev), "prev_interp_shift": line(shifted)}
 
 
-def run_case(f, x0, d, seq, inits, Ws, tols, a_real):
-    """All (init, W, tol) Picard runs for one observation. Returns row dicts (without metadata)."""
+def run_case(f, x0, d, seq, inits, Ws, tols, a_real, init_names=INITS, rules=(DEFAULT_RULE,)):
+    """All (init, rule, W, tol) Picard runs for one observation. Returns row dicts (without metadata)."""
     rows = []
-    for name in INITS:
+    for name in init_names:
         init = "copy" if name == "cold" else inits[name]
         guess_action = x0 if name == "cold" else init[-1]
         guess_err = rel(guess_action, seq.xs[-1])
-        for W in [w for w in Ws if w <= d]:
-            for tol in tols:
-                r = picard_solve(f, x0, d, W, tol, init=init)
-                rows.append({
-                    "init": name, "W": W, "tol": tol, "R": r.rounds, "nfe": r.nfe,
-                    "action_err": rel(r.xs[-1], seq.xs[-1]),
-                    "action_err_real": rel(r.xs[-1, :, :a_real], seq.xs[-1, :, :a_real]),
-                    "guess_err": guess_err,
-                    "speedup_pred": predicted_speedup(d, r.windows),
-                    "windows": " ".join(f"{s}-{e}" for s, e in r.windows),
-                })
+        for rule in rules:
+            err_dims, confirm = parse_rule(rule, a_real)
+            for W in [w for w in Ws if w <= d]:
+                for tol in tols:
+                    r = picard_solve(f, x0, d, W, tol, init=init, confirm=confirm, err_dims=err_dims)
+                    rows.append({
+                        "init": name, "rule": rule, "W": W, "tol": tol, "R": r.rounds, "nfe": r.nfe,
+                        "action_err": rel(r.xs[-1], seq.xs[-1]),
+                        "action_err_real": rel(r.xs[-1, :, :a_real], seq.xs[-1, :, :a_real]),
+                        "guess_err": guess_err,
+                        "speedup_pred": predicted_speedup(d, r.windows),
+                        "windows": " ".join(f"{s}-{e}" for s, e in r.windows),
+                    })
     return rows
 
 
@@ -93,7 +104,7 @@ class SmallBackend:
         self.dv = torch.randn(self.base["prefix_v"].shape, generator=g)
         self.episode_len, self.drift = episode_len, drift
         self.n_frames = 4 * episode_len
-        self.a_real = self.cfg.action_dim
+        self.a_real = min(7, self.cfg.action_dim)   # mimic pi0: 7 real dims, the rest padding
 
     def episode(self, i):
         return i // self.episode_len
@@ -172,7 +183,8 @@ def run(args):
                     assert torch.equal(x0, x0_prev), "the same noise seed must give the same x0"
                     inits = warm_inits(seq_prev.xs, x0, d, gap)
                     change = rel(seq.xs[-1], seq_prev.xs[-1])
-                    for r in run_case(f, x0, d, seq, inits, args.W, args.tol, be.a_real):
+                    for r in run_case(f, x0, d, seq, inits, args.W, args.tol, be.a_real,
+                                      init_names=args.inits, rules=args.rules):
                         r.update({"backend": be.name, "anchor": a_i, "frame_prev": i, "frame": j,
                                   "episode": ep, "gap": gap, "noise_seed": ns, "d": d,
                                   "chunk_change": change})
@@ -190,51 +202,95 @@ def run(args):
 
 # ---------------------------------------------------------------- summary
 
-def summarise(out):
+def summarise(out, target=1e-2):
+    """warmstart.csv -> summary.csv, tables and plots.
+
+    Per-tolerance tables (best W by median speedup) for the default stopping rule, and a "safe"
+    table for every rule: the best median speedup over (W, tol) whose WORST-case error on the
+    real action dims stays <= target. (W and tol are chosen on the same data they are reported
+    on, so the safe numbers are slightly optimistic; more seeds/frames would tighten them.)
+    """
     with open(os.path.join(out, "warmstart.csv")) as fh:
         rows = list(csv.DictReader(fh))
     groups = defaultdict(list)
     for r in rows:
-        groups[(int(r["d"]), int(r["gap"]), r["init"], int(r["W"]), float(r["tol"]))].append(r)
+        rule = r.get("rule") or DEFAULT_RULE          # CSVs from before the rule column
+        groups[(int(r["d"]), int(r["gap"]), r["init"], rule, int(r["W"]), float(r["tol"]))].append(r)
     summ = []
-    for (d, gap, init, W, tol), g in sorted(groups.items()):
+    for (d, gap, init, rule, W, tol), g in sorted(groups.items()):
         med = lambda k: statistics.median(float(x[k]) for x in g)   # noqa: E731
-        summ.append({"d": d, "gap": gap, "init": init, "W": W, "tol": tol, "n": len(g),
+        summ.append({"d": d, "gap": gap, "init": init, "rule": rule, "W": W, "tol": tol, "n": len(g),
                      "R_median": med("R"), "R_max": max(int(x["R"]) for x in g),
-                     "speedup_pred_median": med("speedup_pred"), "action_err_median": med("action_err"),
-                     "action_err_real_median": med("action_err_real"), "guess_err_median": med("guess_err"),
-                     "chunk_change_median": med("chunk_change")})
+                     "speedup_pred_median": med("speedup_pred"),
+                     "speedup_pred_min": min(float(x["speedup_pred"]) for x in g),
+                     "action_err_median": med("action_err"),
+                     "action_err_real_median": med("action_err_real"),
+                     "action_err_real_max": max(float(x["action_err_real"]) for x in g),
+                     "guess_err_median": med("guess_err"), "chunk_change_median": med("chunk_change")})
     with open(os.path.join(out, "summary.csv"), "w", newline="") as fh:
         wr = csv.DictWriter(fh, fieldnames=list(summ[0]))
         wr.writeheader()
         wr.writerows(summ)
 
-    # best W per (d, gap, init, tol) by median predicted speedup
-    best = {}
-    for s in summ:
-        k = (s["d"], s["gap"], s["init"], s["tol"])
-        if k not in best or s["speedup_pred_median"] > best[k]["speedup_pred_median"]:
-            best[k] = s
     ds = sorted({s["d"] for s in summ})
     gaps = sorted({s["gap"] for s in summ})
     tols = sorted({s["tol"] for s in summ}, reverse=True)
+    inits = [i for i in INITS if any(s["init"] == i for s in summ)]
+    rules = sorted({s["rule"] for s in summ}, key=lambda r: (r.split(":")[0] != "all", r))
     n_obs = len({(r["anchor"], r["gap"], r["noise_seed"], r["d"]) for r in rows})
     print(f"{n_obs} (anchor, gap) cases -> {out}/summary.csv")
+
+    # best W per (d, gap, init, tol) by median predicted speedup, default rule
+    best = {}
+    for s in summ:
+        if s["rule"] != DEFAULT_RULE:
+            continue
+        k = (s["d"], s["gap"], s["init"], s["tol"])
+        if k not in best or s["speedup_pred_median"] > best[k]["speedup_pred_median"]:
+            best[k] = s
+    if best:
+        for d in ds:
+            for tol in tols:
+                print(f"\nrule {DEFAULT_RULE}, d = {d}, tol = {tol:g}: best W -> median R "
+                      f"(predicted speedup) [median action err]")
+                print(f"{'gap':>4} {'change':>8} | " + " | ".join(f"{i:>24}" for i in inits))
+                for gap in gaps:
+                    cells = []
+                    for init in inits:
+                        b = best.get((d, gap, init, tol))
+                        cells.append(" " * 24 if b is None else
+                                     f"W={b['W']:<2} R={b['R_median']:<4g}{b['speedup_pred_median']:.2f}x "
+                                     f"[{b['action_err_median']:.0e}]".rjust(24))
+                    ch = best.get((d, gap, inits[0], tol))
+                    print(f"{gap:>4} {ch['chunk_change_median'] if ch else float('nan'):>8.1e} | "
+                          + " | ".join(cells))
+
+    # safe: best median speedup with worst-case real-dim error <= target, per (d, rule, init, gap)
+    safe = {}
+    for s in summ:
+        if s["action_err_real_max"] > target:
+            continue
+        k = (s["d"], s["rule"], s["init"], s["gap"])
+        if k not in safe or s["speedup_pred_median"] > safe[k]["speedup_pred_median"]:
+            safe[k] = s
     for d in ds:
-        for tol in tols:
-            print(f"\nd = {d}, tol = {tol:g}: best W -> median R (predicted speedup) [action err]")
-            print(f"{'gap':>4} {'change':>8} | " + " | ".join(f"{i:>24}" for i in INITS))
-            for gap in gaps:
+        print(f"\nSAFE, d = {d}: best median speedup with worst-case real-dim action error <= {target:g}")
+        print("  cell = speedup (W, tol) R median/max [worst real err];  rule = dims:confirm")
+        print(f"{'init':>17} {'rule':>6} | " + " | ".join(f"{'gap ' + str(g):>30}" for g in gaps))
+        for init in inits:
+            for rule in rules:
                 cells = []
-                for init in INITS:
-                    b = best.get((d, gap, init, tol))
-                    cells.append(" " * 24 if b is None else
-                                 f"W={b['W']:<2} R={b['R_median']:<4g}{b['speedup_pred_median']:.2f}x "
-                                 f"[{b['action_err_median']:.0e}]".rjust(24))
-                ch = best.get((d, gap, "cold", tol))
-                print(f"{gap:>4} {ch['chunk_change_median'] if ch else float('nan'):>8.1e} | " + " | ".join(cells))
+                for gap in gaps:
+                    b = safe.get((d, rule, init, gap))
+                    cells.append(f"{'none meets target':>30}" if b is None else
+                                 f"{b['speedup_pred_median']:.2f}x (W={b['W']}, {b['tol']:g}) "
+                                 f"R {b['R_median']:g}/{b['R_max']} [{b['action_err_real_max']:.0e}]".rjust(30))
+                print(f"{init:>17} {rule:>6} | " + " | ".join(cells))
     try:
-        plot(best, out, ds, gaps, tols)
+        if best:
+            plot(best, out, ds, gaps, tols, inits)
+        if len(rules) > 1:
+            plot_safe(safe, out, ds, gaps, inits, rules, target)
     except ImportError as e:
         print(f"plots skipped ({e}); run --summarise locally to draw them")
 
@@ -243,40 +299,56 @@ SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]   # reference palette slot
 INK, INK2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"
 
 
-def plot(best, out, ds, gaps, tols):
+def _gap_figure(series, gaps, title, path):
+    """One line chart: x = gap (categorical), one line per (label, ys); break-even at 1.0."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    fig, ax = plt.subplots(figsize=(6.4, 4.0), dpi=150)
+    fig.patch.set_facecolor(SURFACE)
+    ax.set_facecolor(SURFACE)
+    xs = list(range(len(gaps)))
+    for c, (label, ys) in enumerate(series):
+        ax.plot(xs, ys, color=SERIES[c], linewidth=2, marker="o", markersize=5, label=label)
+    ax.axhline(1.0, color=INK2, linewidth=1, linestyle="--")
+    ax.annotate("break-even", (0, 1.0), xycoords=("axes fraction", "data"), xytext=(4, -10),
+                textcoords="offset points", ha="left", fontsize=8, color=INK2)
+    ax.set_xticks(xs, [str(g) for g in gaps])
+    ax.set_title(title, loc="left", fontsize=11, color=INK)
+    ax.set_xlabel("frames between calls (gap)", color=INK2)
+    ax.set_ylabel("d / sum c(W)  (upper bound)", color=INK2)
+    ax.grid(True, color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(GRID)
+    ax.tick_params(colors=INK2)
+    ax.legend(frameon=False, fontsize=8, labelcolor=INK2)
+    fig.tight_layout()
+    fig.savefig(path, facecolor=SURFACE)
+    plt.close(fig)
+
+
+def plot(best, out, ds, gaps, tols, inits):
     d = 10 if 10 in ds else ds[0]
     for tol in tols:
-        fig, ax = plt.subplots(figsize=(6.4, 4.0), dpi=150)
-        fig.patch.set_facecolor(SURFACE)
-        ax.set_facecolor(SURFACE)
-        xs = list(range(len(gaps)))
-        for c, init in enumerate(INITS):
-            ys = [best[(d, g, init, tol)]["speedup_pred_median"] if (d, g, init, tol) in best else float("nan")
-                  for g in gaps]
-            ax.plot(xs, ys, color=SERIES[c], linewidth=2, marker="o", markersize=5, label=init)
-        ax.axhline(1.0, color=INK2, linewidth=1, linestyle="--")
-        ax.annotate("break-even", (0, 1.0), xycoords=("axes fraction", "data"), xytext=(4, -10),
-                    textcoords="offset points", ha="left", fontsize=8, color=INK2)
-        ax.set_xticks(xs, [str(g) for g in gaps])
-        ax.set_title(f"Warm start: predicted speedup, best W (d = {d}, tol = {tol:g})", loc="left",
-                     fontsize=11, color=INK)
-        ax.set_xlabel("frames between calls (gap)", color=INK2)
-        ax.set_ylabel("d / sum c(W)  (upper bound)", color=INK2)
-        ax.grid(True, color=GRID, linewidth=0.8)
-        ax.set_axisbelow(True)
-        for side in ("top", "right"):
-            ax.spines[side].set_visible(False)
-        for side in ("left", "bottom"):
-            ax.spines[side].set_color(GRID)
-        ax.tick_params(colors=INK2)
-        ax.legend(frameon=False, fontsize=8, labelcolor=INK2)
-        fig.tight_layout()
-        fig.savefig(os.path.join(out, f"speedup_vs_gap_tol{tol:g}.png"), facecolor=SURFACE)
-        plt.close(fig)
+        series = [(init, [best[(d, g, init, tol)]["speedup_pred_median"] if (d, g, init, tol) in best
+                          else float("nan") for g in gaps]) for init in inits]
+        _gap_figure(series, gaps, f"Warm start: predicted speedup, best W (d = {d}, tol = {tol:g})",
+                    os.path.join(out, f"speedup_vs_gap_tol{tol:g}.png"))
+
+
+def plot_safe(safe, out, ds, gaps, inits, rules, target):
+    d = 10 if 10 in ds else ds[0]
+    for init in inits:
+        # missing = no (W, tol) met the target: plotted at 1.0 (fall back to sequential)
+        series = [(f"rule {rule}", [safe[(d, rule, init, g)]["speedup_pred_median"]
+                                    if (d, rule, init, g) in safe else 1.0 for g in gaps])
+                  for rule in rules[:len(SERIES)]]
+        _gap_figure(series, gaps, f"{init}: best speedup with worst real-dim error <= {target:g}",
+                    os.path.join(out, f"safe_speedup_vs_gap_{init}.png"))
 
 
 def main():
@@ -292,14 +364,21 @@ def main():
     ap.add_argument("--d", type=int, nargs="+", default=[10])
     ap.add_argument("--W", type=int, nargs="+", default=[2, 3, 5, 10])
     ap.add_argument("--tol", type=float, nargs="+", default=[1e-1, 3e-2, 1e-2, 1e-3])
+    ap.add_argument("--inits", nargs="+", default=INITS, choices=INITS)
+    ap.add_argument("--rules", nargs="+", default=[DEFAULT_RULE],
+                    help="stopping rules dims:confirm, dims = all|real, e.g. all:1 all:2 real:1 real:2")
+    ap.add_argument("--target", type=float, default=1e-2,
+                    help="worst-case real-dim action error allowed in the SAFE table")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--time-limit", type=float, default=35.0, help="minutes (Euler jobs are 45 min)")
     ap.add_argument("--out", default=None, help="default results/phase2/<backend>_warmstart")
     ap.add_argument("--summarise", action="store_true", help="only summarise <out>/warmstart.csv")
     args = ap.parse_args()
+    for rule in args.rules:
+        parse_rule(rule, 7)          # fail fast on a typo, before loading a 14 GB model
     args.out = args.out or os.path.join("results", "phase2", f"{'pi0_libero' if args.backend == 'pi0' else 'small'}_warmstart")
     if args.summarise:
-        summarise(args.out)
+        summarise(args.out, args.target)
     else:
         run(args)
 
