@@ -13,9 +13,10 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
 - **Phase 2 (Picard in PyTorch, measure R): main study done.** R = 5–8 at d = 10 on random
   weights and on trained pi0 (`lerobot/pi0_libero_base`, Euler job 122813): predicted speedup
   ≤ ~1.2–1.3x, ~1.0–1.1x at usable tolerances (no-go for plain Picard). Warm start from the
-  previous call (`reference/warmstart.py`): median 1.8–3.6x predicted when re-planning every
-  ≤ 5 frames, nothing at 50; worst case unchanged. Open: safer convergence test. Read
-  `docs/phase2/summary.md`. Then Phase 3 (Picard in CUDA). Plan: `PLAN.md`.
+  previous call (`reference/warmstart.py`): median 1.8–3.6x when re-planning every ≤ 5 frames,
+  but ~1.1–1.25x once the worst-case action error must stay ≤ 1% (stricter stopping rules,
+  `scripts/run_pi0_strict.sh`, do not fix it). Read `docs/phase2/summary.md`.
+  Then Phase 3 (Picard in CUDA). Plan: `PLAN.md`.
 - Open team decisions: GEMM of record (proposal: cuBLAS), main precision (proposal: bf16
   weights/inputs with fp32 accumulation).
 

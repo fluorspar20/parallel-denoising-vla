@@ -94,7 +94,11 @@ field needs more rounds than this floor. (The floor can only be beaten with a be
 e.g. a trajectory that is already correct: starting from the exact sequential trajectory, a full
 window is accepted in 1 round; see `test_given_trajectory_init_at_solution_converges_in_one_pass`.)
 
-## 4. Correctness tests (`reference/test_picard.py` 20 tests + `test_warmstart.py` 4 tests, all pass)
+## 4. Correctness tests (`reference/test_picard.py` 24 tests + `test_warmstart.py` 4 tests, all pass)
+
+The stricter-stopping options (§9) add 4 tests to `test_picard.py`: `confirm = 2` never needs fewer
+rounds than 1 and still reproduces sequential at tol 0; `err_dims` checks only the chosen dims;
+invalid `confirm` is rejected.
 
 Run: `cd reference && python -m pytest -q` (~3 s on a laptop). The warm-start tests (§8) check the
 straight-line guesses' endpoints and shift, that a warm start at the same observation converges in
@@ -384,8 +388,89 @@ Caveats: the previous trajectory here is the exact sequential one; in deployment
 previous Picard result (within tol). Reusing the same noise on every call is a change from LeRobot,
 which draws fresh noise per call; it makes the policy deterministic given the observation. One
 noise seed, 7–8 cases per gap; c(W) from the small preset (an upper bound, as everywhere here).
+Point 4 is followed up in §9, which changes the conclusion of this section.
 
-## 9. Pitfalls we hit
+## 9. Study 4: a stricter convergence test
+
+### What changed
+
+`picard_solve` got two options (defaults keep the old behaviour; 4 tests):
+
+- `confirm` = c: a state is accepted only after its change has stayed ≤ tol for c rounds in a row
+  (c = 2 is "one extra confirming round").
+- `err_dims`: measure the change only on chosen action dims (π0's 7 real ones); the other dims are
+  still updated, only not checked.
+
+`warmstart.py --rules` compares stopping rules written `dims:confirm`: `all:1` (the rule so far),
+`all:2`, `real:1`, `real:2`. The summary adds a **safe** table: per (rule, init, gap), the best
+median predicted speedup over (W, tol) whose **worst-case** real-dim action error is ≤ a target
+(default 1%). W and tol are picked on the same data they are reported on, so the safe numbers are
+slightly optimistic.
+
+Run: `scripts/run_pi0_strict.sh` (trained π0, same 8 starting frames as §8 but **noise seed 1**,
+i.e. new cases; gaps 1, 5, 10 → 8 cases each; init cold and prev_traj; W ∈ {3, 5, 10};
+tol ∈ {3e-2, 1e-2, 3e-3, 1e-3}; 4 rules). Output: `results/phase2/pi0_libero_strict/`.
+
+### Safe speedup on seed 1 (worst real-dim error ≤ 1%; cell: speedup, W, tol, R median/max, worst error)
+
+| init | rule | gap 1 | gap 5 | gap 10 |
+| --- | --- | --- | --- | --- |
+| cold | all:1 | 0.89x (3, 1e-3) R 8.5/9 [2e-3] | 0.89x (3, 1e-3) R 8.5/9 [2e-3] | 0.93x (3, 1e-3) R 8/9 [2e-3] |
+| cold | all:2 | 0.85x (3, 3e-3) R 9/10 [9e-5] | 0.85x (3, 3e-3) R 9/10 [3e-5] | 0.85x (3, 1e-2) R 9/9 [7e-4] |
+| cold | real:1 | = all:1 | = all:1 | = all:1 |
+| cold | real:2 | = all:2 | = all:2 | = all:2 |
+| prev_traj | all:1 | 1.14x (5, 1e-3) R 6/8 [8e-3] | **1.21x** (5, 3e-3) R 5.5/8 [8e-3] | 1.02x (3, 3e-3) R 7.5/8 [9e-3] |
+| prev_traj | all:2 | 0.96x (5, 3e-3) R 7/9 [1e-2] | 1.04x (5, 1e-2) R 6.5/8 [6e-3] | 0.97x (5, 1e-2) R 7/9 [7e-3] |
+| prev_traj | real:1 | = all:1 | = all:1 | = all:1 |
+| prev_traj | real:2 | 1.03x (3, 1e-2) R 7.5/9 [8e-3] | 1.04x (5, 1e-2) R 6.5/8 [7e-3] | 0.97x (5, 1e-2) R 7/9 [7e-3] |
+
+(Cold with W = 2, not in this run, reaches 1.11x: Study 2. In `safe_speedup_vs_gap_*.png` the
+`all:1` line is hidden under `real:1`, which is identical.)
+
+### Why the warm start fails on some frames
+
+Per case at gap 1, prev_traj, W = 10, rule all:1 (R, real-dim error, chunk change):
+
+| tol | a0 | a1 | a2 | a3 | a4 | a5 | a6 | a7 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1e-2, seed 1 | 1, 6e-7, 1e-6 | 1, 2e-2, 5e-3 | 3, 6e-4, 8e-3 | **1, 9e-2**, 4e-2 | 7, 5e-4, 2e-1 | **1, 1e-1**, 6e-2 | 1, 5e-3, 2e-3 | 7, 5e-4, 2e-1 |
+| 1e-2, seed 0 | 1, 9e-7, 2e-6 | 1, 5e-3, 2e-3 | 3, 8e-4, 9e-3 | 1, 7e-3, 3e-3 | 6, 5e-4, 3e-2 | 1, 3e-3, 7e-4 | 1, 6e-3, 3e-3 | 7, 7e-4, 1e-1 |
+
+On frames a3 and a5 (seed 1) Picard accepts the whole window after **one round** with a 9–10% error.
+The change between the guess and one Picard update is x_new − x_old = (x_new − x*) − (x_old − x*):
+if one round barely reduces the guess's error (the field corrects it slowly in that direction), the
+change is small although the error is not, and "two rounds agree" reports convergence. A second
+confirming round does not help, because the next round barely moves the answer either. On seed 0
+the same frames happened to start closer (chunk change 7e-4–3e-3 vs 4e-2–6e-2), which is why §8's
+gap-1 result looked so clean. Frames where the chunk changes a lot (a4, a7) are handled correctly:
+the guess is visibly wrong, R = 7, and the answer is accurate.
+
+### Pooled over both seeds (16 cases per gap; W ∈ {3, 5, 10}, tol ∈ {3e-2, 1e-2, 1e-3}; rule all:1)
+
+| worst-case real-dim error allowed | cold, any gap | warm, gap 1 | warm, gap 5 | warm, gap 10 |
+| --- | --- | --- | --- | --- |
+| 1% | 0.93–0.94x | **1.25x** (W 3, tol 1e-3) | 1.08x (W 5, tol 1e-3) | none |
+| 3% | 0.93–0.94x | 1.25x | 1.36x (W 3, tol 1e-2) | 0.96x |
+| 10% | 0.96x | 1.75x (W 5, tol 1e-2) | 1.46x | 0.96x |
+| no limit: median at W = 10, tol 1e-2 | 0.72x | 3.61x | 1.35x | 0.96x |
+
+### What it means
+
+1. **Neither stricter rule helps.** Real-dims-only gives exactly the old result (the largest changes
+   are on the real dims anyway). A confirming round costs one round on every frame and still misses
+   frames where the guess barely moves.
+2. **With a 1% worst-case requirement, warm start is worth ~1.1–1.25x**, about what cold start gets
+   with W = 2. The 3.6x median comes from frames where the guess is already right; the tolerance
+   that keeps the other frames accurate removes most of the gain.
+3. **Picard's stopping test measures change, not error.** With a good but imperfect guess and a
+   field that corrects it slowly, the two come apart. A safe Picard would need an error estimate
+   (e.g. from the contraction rate across rounds), which costs more rounds, the thing we are trying
+   to save.
+4. **Whether 1% is the right bar is open.** If the bf16 sequential sampler already differs from
+   fp32 by several % on these sensitive frames, a Picard error of that size is within precision
+   noise. Not measured yet (§11).
+
+## 10. Pitfalls we hit
 
 | Problem | Symptom | Fix |
 | --- | --- | --- |
@@ -397,30 +482,34 @@ noise seed, 7–8 cases per gap; c(W) from the small preset (an upper bound, as 
 | Frames chosen evenly over a subset can repeat states | identical rows in the per-frame table | sample more frames / noise seeds; treat 16 frames as ~10 samples |
 | A job's output file left uncommitted on Euler, later committed from a laptop | `git pull` aborts: "untracked working tree files would be overwritten" | move the Euler copy aside, pull, compare; commit only the raw CSVs from Euler |
 
-## 10. Open items
+## 11. Open items
 
-- **Safer convergence test** (§8, point 4): stop on the 7 real action dims, with a tighter tolerance
-  or one confirming round; re-measure R and the worst-case error for cold and warm starts. The
-  padding dims are discarded but still feed back into the network, so check the final-action error.
+- **Is 1% the right bar?** Measure bf16-vs-fp32 *sequential* error on the frames where Picard fails
+  (a3, a5 at seed 1). If precision alone moves them by several %, the safe target should be set
+  relative to that noise, and the safe speedups in §9 rise accordingly.
+- **An error estimate instead of a change test**, e.g. from the per-round contraction rate; it would
+  need extra rounds, so it may not pay off.
 - **Warm start in a closed loop**: chain calls so each starts from the previous *Picard* result,
   and compare reused vs fresh noise.
 - **R in bf16** on the GPU, at tolerances ≥ 1e-2 (the bf16 noise floor).
-- **More samples**: `--noise-seeds 1` on either Euler script appends to the same CSVs.
+- **More samples**: `--noise-seeds 2` on either Euler script appends to the same CSVs.
 
-## 11. Reproduce
+## 12. Reproduce
 
 ```bash
 # local (CPU)
 python -m venv .venv && .venv/bin/pip install -r reference/requirements.txt
-cd reference && ../.venv/bin/python -m pytest -q                      # 24 tests
+cd reference && ../.venv/bin/python -m pytest -q                      # 28 tests
 ../.venv/bin/python study_convergence.py --preset small --out ../results/phase2/small
 ../.venv/bin/python study_convergence.py --preset small --replot      # redraw plots only
 ../.venv/bin/python trained_pi0.py --summarise --out ../results/phase2/pi0_libero
 ../.venv/bin/python warmstart.py --backend small --n-anchors 3        # warm-start smoke test
 ../.venv/bin/python warmstart.py --summarise --out ../results/phase2/pi0_libero_warmstart
+../.venv/bin/python warmstart.py --summarise --out ../results/phase2/pi0_libero_strict
 
 # Euler (all through sbatch, from the repo root; token in ~/.cache/huggingface/token first)
 sbatch scripts/setup_pi0_env.sh          # venv, LeRobot, downloads, GPU check (once)
 sbatch scripts/run_pi0_study.sh          # -> results/phase2/pi0_libero/{runs,straightness}.csv
 sbatch scripts/run_pi0_warmstart.sh      # -> results/phase2/pi0_libero_warmstart/warmstart.csv
+sbatch scripts/run_pi0_strict.sh         # -> results/phase2/pi0_libero_strict/warmstart.csv
 ```
