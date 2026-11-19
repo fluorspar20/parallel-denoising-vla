@@ -2,8 +2,9 @@
 
 _Last updated 2026-11-18. Status: done. Plain (cold) Picard at d = 10 gives at most ~1.1–1.3x
 predicted (no-go). Warm-starting from the previous call's trajectory gives a median 1.8–3.6x
-predicted, but only when the policy is re-run every ≤ 5 frames (≤ 0.5 s), and not in the worst case
-(Result 3)._
+when the policy is re-run every ≤ 5 frames (Result 3), but once the worst-case action error must
+stay ≤ 1%, only ~1.1–1.25x is left (Result 4): Picard's stopping test cannot tell a warm guess that
+barely moves from a converged one._
 
 ## What Phase 2 measures
 
@@ -24,13 +25,13 @@ W = 10. The best possible speedup at d = 10 is therefore ~1.6–1.9x (W = 4 or 1
 
 | File | What |
 | --- | --- |
-| `reference/picard.py` | Sliding-window Picard: `picard_solve(f, x0, d, W, tol, init)` for any velocity function `f`; `picard(...)` for our reference model |
-| `reference/test_picard.py` | 20 tests: W = 1 is exactly sequential; tol = 0 reproduces sequential to fp32 tolerance in <= d rounds; batched call == separate calls; window always advances |
+| `reference/picard.py` | Sliding-window Picard: `picard_solve(f, x0, d, W, tol, init, confirm, err_dims)` for any velocity function `f`; `picard(...)` for our reference model |
+| `reference/test_picard.py` | 24 tests: W = 1 is exactly sequential; tol = 0 reproduces sequential to fp32 tolerance in <= d rounds; batched call == separate calls; window always advances |
 | `reference/study_convergence.py` | Sweep tol × W × d × init over seeds on our model; CSVs + plots; predicted speedup from Phase 1's bf16 c(W) |
 | `reference/export_picard.py` | Round-by-round Picard trajectories as `.bin` for validating the Phase 3 CUDA Picard sampler |
 | `reference/trained_pi0.py` | Same measurement on LeRobot's trained pi0 (`lerobot/pi0_libero_base`) on LIBERO frames |
 | `reference/warmstart.py`, `reference/test_warmstart.py` | Warm-start experiment: Picard at frame i + gap started from the call at frame i (4 initial guesses); 4 tests |
-| `scripts/setup_pi0_env.sh`, `scripts/run_pi0_study.sh`, `scripts/run_pi0_warmstart.sh` | Euler Slurm jobs: one-time setup, the trained run, the warm-start run |
+| `scripts/setup_pi0_env.sh`, `scripts/run_pi0_study.sh`, `scripts/run_pi0_warmstart.sh`, `scripts/run_pi0_strict.sh` | Euler Slurm jobs: one-time setup, the trained run, the warm-start run, the stricter-convergence run |
 
 ## Result 1: random weights (small preset, d = 10, 3 seeds, `results/phase2/small/`)
 
@@ -113,6 +114,7 @@ How to run (on Euler; all jobs go through `sbatch`):
    (16 frames by default; resubmit with `--noise-seeds 1` etc. to add samples). The summary
    table is printed at the end of `pdvla-pi0-<jobid>.out`.
 4. `sbatch scripts/run_pi0_warmstart.sh` → `results/phase2/pi0_libero_warmstart/` (Result 3).
+5. `sbatch scripts/run_pi0_strict.sh` → `results/phase2/pi0_libero_strict/` (Result 4).
 
 ## Result 3: warm start from the previous call (`results/phase2/pi0_libero_warmstart/`)
 
@@ -145,12 +147,47 @@ actions). Trained pi0, 8 starting frames, 7–8 cases per gap, d = 10, best W pe
   answer is right. Before quoting a speedup, stop on the real dims with a tighter tolerance or add a
   confirming round, and re-measure.
 
+## Result 4: a stricter convergence test (`results/phase2/pi0_libero_strict/`)
+
+Same setup as Result 3 on a new noise seed (seed 1, 8 frames × gaps 1, 5, 10), comparing four
+stopping rules: check all 32 dims or only the 7 real ones, and accept a step after 1 or 2 rounds in
+a row within tol. The number that matters is the **safe speedup**: the best median speedup over
+(W, tol) whose **worst-case** error on the real action dims stays ≤ 1%.
+
+The new seed exposed the problem behind Result 3's outliers. At gap 1 the warm start often stops
+after **one round with a 9–12% error** (2 of 8 frames, even at tol 1e-2): the previous trajectory is
+a guess that one Picard round barely changes, so "two rounds agree" reports convergence although
+the answer never moved towards the right one. The same frames happened to land at 0.3–0.7% on seed 0.
+
+Pooled over both seeds (16 cases per gap; W ∈ {3, 5, 10}, tol ∈ {3e-2, 1e-2, 1e-3}):
+
+| worst-case real-dim error allowed | cold, any gap | warm, gap 1 | warm, gap 5 | warm, gap 10 |
+| --- | --- | --- | --- | --- |
+| 1% | 0.94x | **1.25x** | 1.08x | none |
+| 3% | 0.94x | 1.25x | 1.36x | 0.96x |
+| 10% | 0.96x | 1.75x | 1.46x | 0.96x |
+| no limit (median, W = 10, tol 1e-2) | 0.72x | 3.61x | 1.35x | 0.96x |
+
+(Cold start reaches 1.11x with W = 2, which this run did not include; see Result 2.)
+
+- **The stricter rules do not rescue it.** Checking only the real dims gives the same result as all
+  dims (the largest changes are on the real dims anyway). A confirming round costs a round
+  everywhere and still misses the frames where the guess barely moves.
+- **Under a 1% worst-case requirement, warm start gives ~1.1–1.25x**, about what cold start gives
+  with W = 2. The 3.6x median comes from frames where the guess is already right; the tolerance
+  needed to keep the other frames accurate removes most of the gain.
+- Picard's stopping test measures how much the answer changes, not how wrong it is. With a good
+  but imperfect guess and a field that corrects it only slowly, the two come apart. Bounding the
+  error would need an error estimate, not a change estimate.
+
 ## Open points
 
-- **Safer convergence test** (see Result 3): test the 7 real action dims, tighten the tolerance or
-  require one confirming round; re-measure R and the worst-case error, cold and warm.
+- **Is 1% the right target?** The bf16 sequential sampler itself differs from fp32 by ~0.3% on
+  average (Phase 1, random model); on the sensitive frames where Picard fails it may differ by much
+  more. Measuring bf16-vs-fp32 sequential error on these frames would show whether the worst-case
+  Picard error is above the precision noise or within it.
 - **Warm start in a closed loop**: here the previous trajectory is the exact sequential one; in
   deployment it would be the previous Picard result (within tol), and the noise is reused across
-  calls (LeRobot draws fresh noise each call by default). Both should be checked.
+  calls (LeRobot draws fresh noise each call by default).
 - R in bf16: the CUDA sampler runs in bf16, whose noise (~0.7% from stacking alone, Phase 1)
   sets the tightest usable tolerance (~1e-2).
