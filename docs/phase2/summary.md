@@ -1,7 +1,9 @@
 # Phase 2 Summary — Picard convergence (R)
 
-_Last updated 2026-11-17. Status: random-weight and trained-pi0 studies done; plain Picard at
-d = 10 gives at most ~1.1–1.3x predicted (no-go). Next candidate: previous-chunk warm start._
+_Last updated 2026-11-18. Status: done. Plain (cold) Picard at d = 10 gives at most ~1.1–1.3x
+predicted (no-go). Warm-starting from the previous call's trajectory gives a median 1.8–3.6x
+predicted, but only when the policy is re-run every ≤ 5 frames (≤ 0.5 s), and not in the worst case
+(Result 3)._
 
 ## What Phase 2 measures
 
@@ -27,7 +29,8 @@ W = 10. The best possible speedup at d = 10 is therefore ~1.6–1.9x (W = 4 or 1
 | `reference/study_convergence.py` | Sweep tol × W × d × init over seeds on our model; CSVs + plots; predicted speedup from Phase 1's bf16 c(W) |
 | `reference/export_picard.py` | Round-by-round Picard trajectories as `.bin` for validating the Phase 3 CUDA Picard sampler |
 | `reference/trained_pi0.py` | Same measurement on LeRobot's trained pi0 (`lerobot/pi0_libero_base`) on LIBERO frames |
-| `scripts/setup_pi0_env.sh`, `scripts/run_pi0_study.sh` | Euler setup (login node) and Slurm job for the trained run |
+| `reference/warmstart.py`, `reference/test_warmstart.py` | Warm-start experiment: Picard at frame i + gap started from the call at frame i (4 initial guesses); 4 tests |
+| `scripts/setup_pi0_env.sh`, `scripts/run_pi0_study.sh`, `scripts/run_pi0_warmstart.sh` | Euler Slurm jobs: one-time setup, the trained run, the warm-start run |
 
 ## Result 1: random weights (small preset, d = 10, 3 seeds, `results/phase2/small/`)
 
@@ -106,18 +109,48 @@ How to run (on Euler; all jobs go through `sbatch`):
 2. `sbatch scripts/setup_pi0_env.sh`: venv, LeRobot, ~7 GB of downloads, GPU check.
    It stops early with a clear message if the token is missing, the node has no internet,
    or Python is older than 3.12.
-3. `sbatch scripts/run_pi0_study.sh` (runs offline) → `results/phase2/pi0_libero/`
+3. `sbatch scripts/run_pi0_study.sh` → `results/phase2/pi0_libero/`
    (16 frames by default; resubmit with `--noise-seeds 1` etc. to add samples). The summary
    table is printed at the end of `pdvla-pi0-<jobid>.out`.
+4. `sbatch scripts/run_pi0_warmstart.sh` → `results/phase2/pi0_libero_warmstart/` (Result 3).
+
+## Result 3: warm start from the previous call (`results/phase2/pi0_libero_warmstart/`)
+
+A robot re-runs the policy every `gap` frames (LIBERO: 10 frames/s). We start Picard at frame
+i + gap from the call at frame i, reusing the same noise, and compare four first guesses: `cold`
+(noise, as in Result 2), `prev_traj` (the previous call's full denoising trajectory), and two
+straight lines from the noise to the previous action chunk (unshifted / shifted by the executed
+actions). Trained pi0, 8 starting frames, 7–8 cases per gap, d = 10, best W per cell, medians:
+
+| gap | how much the action chunk changed | cold, tol 1e-2 | prev_traj, tol 1e-2 | prev_traj, tol 3e-2 |
+| --- | --- | --- | --- | --- |
+| 1 frame (0.1 s) | 0.3% | R = 8, 1.11x | R = 1 (W = 10), **3.61x** | R = 1 (W = 10), **3.61x** |
+| 5 frames (0.5 s) | 1% | R = 8, 1.11x | R = 3 (W = 10), **1.79x** | R = 1.5 (W = 10), **3.01x** |
+| 10 frames (1 s) | 8% | R = 8, 1.11x | R = 8, 1.12x | R = 4 (W = 5), 1.59x |
+| 25 frames | 9% | R = 8, 1.11x | R = 8, 1.12x | R = 5 (W = 5), 1.29x |
+| 50 frames (5 s) | 30% | R = 8, 1.11x | R = 8, 1.11x | R = 8, 1.12x |
+
+- **Only the previous trajectory helps.** The straight-line guesses are no better than cold, which
+  fits Result 2: straightness is not what limits Picard; a guess must be close to the actual answer.
+- **It helps only when the policy is re-run often.** Up to 5 frames apart the chunk barely changes
+  (≤ 1%) and the median R drops to 1–3: a predicted 1.8–3.6x, above the ~1.9x cold-start ceiling.
+  From 10 frames on the chunk changes by ~8–30% and the gain disappears. LeRobot's default for
+  pi0 re-runs the policy every 50 frames (`n_action_steps = 50`), where warm start gives nothing.
+- **The median hides the worst case.** Even at gap 1, some frames need R = 6–7 (frames where the
+  chunk changes a lot, up to 14%), so the worst-case latency stays at the cold value. A controller's
+  time budget is set by its worst case.
+- **Accuracy needs a safer stopping rule.** Median action errors are small (~1e-3 at tol 1e-2), but
+  on single frames the error on the 7 real dims reaches 3% (gap 5, tol 1e-2), and at tol 3e-2 up to
+  10–50% on some frames, for cold and warm starts alike. "Two rounds agree" can stop before the
+  answer is right. Before quoting a speedup, stop on the real dims with a tighter tolerance or add a
+  confirming round, and re-measure.
 
 ## Open points
 
+- **Safer convergence test** (see Result 3): test the 7 real action dims, tighten the tolerance or
+  require one confirming round; re-measure R and the worst-case error, cold and warm.
+- **Warm start in a closed loop**: here the previous trajectory is the exact sequential one; in
+  deployment it would be the previous Picard result (within tol), and the noise is reused across
+  calls (LeRobot draws fresh noise each call by default). Both should be checked.
 - R in bf16: the CUDA sampler runs in bf16, whose noise (~0.7% from stacking alone, Phase 1)
-  sets the tightest usable tolerance (~1e-2). Measure R at that level once the trained run is in.
-- **Previous-chunk warm start (most promising remaining lever, in the proposal's stretch goals):**
-  start Picard from the previous chunk's denoising trajectory, with the same noise, at a nearby
-  frame of the same episode. If consecutive observations change little, that guess is already
-  close to the answer and R could drop to ~2–3. Supported by `picard_solve(init=<trajectory>)`;
-  needs a sweep over consecutive frames.
-- Convergence test on the 7 real action dims only (the padding dims are discarded by LeRobot but
-  still feed back into the network, so this needs checking against the final-action error).
+  sets the tightest usable tolerance (~1e-2).
