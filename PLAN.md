@@ -3,7 +3,10 @@
 Status: **Phase 1 done** (best sequential baseline 5.29 ms/chunk, bf16 + CUDA Graphs; c(W) measured for W = 1..5,
 c(5) = 1.70). **Phase 2 (the go/no-go)**: R = 5-8 at d = 10 on both random weights and trained pi0
 (`lerobot/pi0_libero_base`, 16 LIBERO frames), i.e. a predicted speedup of at most ~1.2-1.3x (tol 1e-1) and ~1.0-1.1x at
-usable tolerances: plain Picard is a no-go at d = 10 (`docs/phase2/summary.md`). Next: previous-chunk warm start.
+usable tolerances: plain Picard is a no-go at d = 10. Warm start from the previous call's trajectory: median
+1.8-3.6x when re-planning every <= 5 frames, but only ~1.1-1.25x once the worst-case action error must stay <= 1%
+(the stopping test accepts warm guesses that barely move; stricter rules do not fix it). `docs/phase2/summary.md`.
+Next: Phase 3 (measure the real cost on the GPU).
 
 Goal (proposal): run several flow-matching denoising steps in one batched network call, fix them with a parallel prefix sum,
 repeat until converged (Picard), in our own CUDA kernels; report call cost vs W, rounds R to converge, and end-to-end speedup `d / (R*c)`.

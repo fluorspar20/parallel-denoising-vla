@@ -1,6 +1,6 @@
 # Phase 2 Deep Dive — Picard convergence on random and trained action experts
 
-_Last updated 2026-11-17. Short version: [summary.md](summary.md). Phase 1 background (flow matching,
+_Last updated 2026-11-18. Short version: [summary.md](summary.md). Phase 1 background (flow matching,
 the prefix-sum view, c(W)): [../phase1/deep-dive.md](../phase1/deep-dive.md) §1._
 
 ## 1. What Phase 2 answers
@@ -94,9 +94,15 @@ field needs more rounds than this floor. (The floor can only be beaten with a be
 e.g. a trajectory that is already correct: starting from the exact sequential trajectory, a full
 window is accepted in 1 round; see `test_given_trajectory_init_at_solution_converges_in_one_pass`.)
 
-## 4. Correctness tests (`reference/test_picard.py`, 20 tests, all pass)
+## 4. Correctness tests (`reference/test_picard.py` 24 tests + `test_warmstart.py` 4 tests, all pass)
 
-Run: `cd reference && python -m pytest -q` (~3 s on a laptop).
+The stricter-stopping options (§9) add 4 tests to `test_picard.py`: `confirm = 2` never needs fewer
+rounds than 1 and still reproduces sequential at tol 0; `err_dims` checks only the chosen dims;
+invalid `confirm` is rejected.
+
+Run: `cd reference && python -m pytest -q` (~3 s on a laptop). The warm-start tests (§8) check the
+straight-line guesses' endpoints and shift, that a warm start at the same observation converges in
+one round, and that tol = 0 still reproduces sequential for every guess.
 
 | Test | Checks |
 | --- | --- |
@@ -295,7 +301,176 @@ tol 1e-2), so the usable tolerance for real actions is tighter than the all-dims
 In bf16 (the CUDA sampler's precision) stacking alone moves velocities by ~0.7% (Phase 1), which
 also rules out tolerances much below 1e-2.
 
-## 8. Pitfalls we hit
+## 8. Study 3: warm start from the previous call (`reference/warmstart.py`)
+
+### Idea and setup
+
+§3 says the only way below the acceptance floor is a first guess that is already close to the
+answer. A robot re-runs the policy every `gap` frames on observations that change little, so the
+previous call's result is such a guess. For a starting frame i and gap g (j = i + g, same episode),
+we run the sequential sampler at i, then Picard at j from four first guesses, all with the **same
+noise x0** at both frames:
+
+| init | first guess for the call at frame j |
+| --- | --- |
+| `cold` | every state = x0 (Study 2's baseline) |
+| `prev_traj` | the previous call's full sequential trajectory xs_prev[0..d] |
+| `prev_interp` | x_k = t_k·x0 + (1 − t_k)·a_prev: a straight line from the noise to the previous action chunk (the exact path if the flow were perfectly straight) |
+| `prev_interp_shift` | the same line towards a_prev shifted by g actions (already executed), tail padded with the last action |
+
+Data: trained π0 (`lerobot/pi0_libero_base`, same setup and safeguards as Study 2), 8 starting
+frames evenly spaced over the 16 episodes, gaps 1, 5, 10, 25, 50 frames (0.1–5 s at 10 fps); a gap
+that would cross into the next episode is skipped, leaving 8, 8, 7, 7, 7 cases. W ∈ {2, 3, 5, 10},
+tol ∈ {1e-1, 3e-2, 1e-2, 1e-3}, d = 10, one noise seed. Also recorded: `guess_err` (how far the
+guess's action is from the answer) and `chunk_change` = max |a_j − a_i| / max |a_j| (how much the
+answer moved between the two frames). The pipeline was first run on our random-weight model with a
+slowly drifting prefix as a stand-in episode, and its π0 code path on a fake policy (both locally).
+
+### Results (best W per cell by median predicted speedup; medians)
+
+| gap | chunk change | cold | prev_traj | prev_interp | prev_interp_shift |
+| --- | --- | --- | --- | --- | --- |
+| **tol 3e-2** | | | | | |
+| 1 | 3.1e-3 | W=2 R=8 1.12x | **W=10 R=1 3.61x** | W=2 R=8 1.12x | W=2 R=8 1.12x |
+| 5 | 1.0e-2 | W=2 R=8 1.12x | **W=10 R=1.5 3.01x** | W=2 R=8 1.12x | W=2 R=8 1.12x |
+| 10 | 8.2e-2 | W=2 R=8 1.12x | W=5 R=4 1.59x | W=2 R=8 1.12x | W=2 R=8 1.12x |
+| 25 | 8.5e-2 | W=2 R=8 1.12x | W=5 R=5 1.29x | W=2 R=8 1.12x | W=2 R=8 1.12x |
+| 50 | 3.0e-1 | W=2 R=8 1.12x | W=2 R=8 1.12x | W=2 R=8 1.12x | W=2 R=8 1.12x |
+| **tol 1e-2** | | | | | |
+| 1 | 3.1e-3 | W=2 R=8 1.11x | **W=10 R=1 3.61x** | W=2 R=8 1.12x | W=2 R=8 1.12x |
+| 5 | 1.0e-2 | W=2 R=8 1.11x | **W=10 R=3 1.79x** | W=2 R=8 1.12x | W=2 R=8 1.11x |
+| 10 | 8.2e-2 | W=2 R=8 1.11x | W=2 R=8 1.12x | W=2 R=9 1.00x | W=2 R=9 1.00x |
+| 25 | 8.5e-2 | W=2 R=8 1.11x | W=2 R=8 1.12x | W=2 R=9 1.00x | W=2 R=8 1.11x |
+| 50 | 3.0e-1 | W=2 R=8 1.11x | W=2 R=8 1.11x | W=2 R=9 1.00x | W=2 R=9 1.00x |
+
+At tol 1e-1 the picture is the same, with cold slightly better (1.26x); at tol 1e-3 warm start
+helps only a little, at gaps 1 and 5 (1.25x and 1.12x vs 1.00x cold). Plots: `speedup_vs_gap_tol*.png`.
+
+### Spread and accuracy (prev_traj vs cold; R min/median/max; action error median, max)
+
+| tol, gap | init, W | R | predicted speedup (median) | error, all 32 dims | error, 7 real dims |
+| --- | --- | --- | --- | --- | --- |
+| 1e-2, 1 | cold, 5 | 6 / 7 / 8 | 0.95x | 5e-4, 2e-3 | 8e-4, 7e-3 |
+| 1e-2, 1 | prev_traj, 10 | 1 / 1 / 7 | 3.61x | 8e-4, 3e-3 | 2e-3, 7e-3 |
+| 1e-2, 5 | cold, 5 | 6 / 7 / 8 | 0.95x | 5e-4, 3e-3 | 8e-4, 1e-2 |
+| 1e-2, 5 | prev_traj, 10 | 1 / 3 / 7 | 1.79x | 2e-3, 7e-3 | 3e-3, 3e-2 |
+| 3e-2, 5 | prev_traj, 10 | 1 / 1.5 / 6 | 3.01x | 2e-3, 7e-3 | 3e-3, 3e-2 |
+| 3e-2, 10 | cold, 5 | 6 / 6 / 8 | 1.09x | 1e-3, 8e-2 | 3e-3, 3e-1 |
+| 3e-2, 10 | prev_traj, 5 | 4 / 4 / 7 | 1.59x | 2e-3, 1e-1 | 3e-3, 5e-1 |
+| 1e-2, 10 | prev_traj, 5 | 5 / 6 / 7 | 1.11x | 2e-3, 5e-2 | 5e-3, 2e-1 |
+
+Chunk change per gap (min / median / max over cases): gap 1: 1.8e-6 / 3.1e-3 / 1.4e-1;
+gap 5: 2.0e-3 / 1.0e-2 / 1.2e-1; gap 10: 1.4e-2 / 8.2e-2 / 3.2e-1; gap 25: 1.9e-2 / 8.5e-2 / 3.5e-1;
+gap 50: 4.0e-2 / 3.0e-1 / 3.7e-1.
+
+### What it means
+
+1. **Warm start works, but only with the actual previous trajectory.** `prev_traj` beats the
+   acceptance floor of §3 (R = 1 is possible because the guess already agrees with the answer).
+   The straight-line guesses do not help at all: consistent with §7, the limit is not how straight
+   the path is but how close the guess is to the true states.
+2. **The gain depends on how often the policy is re-run.** Re-running every 1–5 frames (0.1–0.5 s),
+   the chunk changes by ≤ ~1% (median) and the median predicted speedup is 1.8–3.6x. From 10 frames
+   (1 s) on, the chunk changes by ~8–30% and the gain is gone. LeRobot runs π0 with
+   `n_action_steps = 50` by default (re-plan every 50 frames), where warm start gives nothing; it
+   pays only in a deployment that re-plans every few frames, which also means many more policy calls.
+3. **Medians hide the worst case.** Even at gap 1 the maximum R is 6–7: on frames where the chunk
+   changes a lot (up to 14% at gap 1, e.g. around contact or gripper events) the warm guess is no
+   better than noise. A controller's latency budget is set by its worst case, so warm start lowers
+   the average latency but not the guaranteed one.
+4. **The convergence test is not safe enough on outlier frames.** "Two successive rounds agree to
+   tol" can stop early on frames where the field changes sharply: single cases reach 3% error on
+   the real action dims at tol 1e-2 (gap 5) and 30–50% at tol 3e-2 (gap ≥ 10), cold and warm
+   alike. The medians are fine, but a speedup number needs a stopping rule that bounds the worst
+   error (real dims only, tighter tolerance, or one extra confirming round) and a re-measurement.
+
+Caveats: the previous trajectory here is the exact sequential one; in deployment it would be the
+previous Picard result (within tol). Reusing the same noise on every call is a change from LeRobot,
+which draws fresh noise per call; it makes the policy deterministic given the observation. One
+noise seed, 7–8 cases per gap; c(W) from the small preset (an upper bound, as everywhere here).
+Point 4 is followed up in §9, which changes the conclusion of this section.
+
+## 9. Study 4: a stricter convergence test
+
+### What changed
+
+`picard_solve` got two options (defaults keep the old behaviour; 4 tests):
+
+- `confirm` = c: a state is accepted only after its change has stayed ≤ tol for c rounds in a row
+  (c = 2 is "one extra confirming round").
+- `err_dims`: measure the change only on chosen action dims (π0's 7 real ones); the other dims are
+  still updated, only not checked.
+
+`warmstart.py --rules` compares stopping rules written `dims:confirm`: `all:1` (the rule so far),
+`all:2`, `real:1`, `real:2`. The summary adds a **safe** table: per (rule, init, gap), the best
+median predicted speedup over (W, tol) whose **worst-case** real-dim action error is ≤ a target
+(default 1%). W and tol are picked on the same data they are reported on, so the safe numbers are
+slightly optimistic.
+
+Run: `scripts/run_pi0_strict.sh` (trained π0, same 8 starting frames as §8 but **noise seed 1**,
+i.e. new cases; gaps 1, 5, 10 → 8 cases each; init cold and prev_traj; W ∈ {3, 5, 10};
+tol ∈ {3e-2, 1e-2, 3e-3, 1e-3}; 4 rules). Output: `results/phase2/pi0_libero_strict/`.
+
+### Safe speedup on seed 1 (worst real-dim error ≤ 1%; cell: speedup, W, tol, R median/max, worst error)
+
+| init | rule | gap 1 | gap 5 | gap 10 |
+| --- | --- | --- | --- | --- |
+| cold | all:1 | 0.89x (3, 1e-3) R 8.5/9 [2e-3] | 0.89x (3, 1e-3) R 8.5/9 [2e-3] | 0.93x (3, 1e-3) R 8/9 [2e-3] |
+| cold | all:2 | 0.85x (3, 3e-3) R 9/10 [9e-5] | 0.85x (3, 3e-3) R 9/10 [3e-5] | 0.85x (3, 1e-2) R 9/9 [7e-4] |
+| cold | real:1 | = all:1 | = all:1 | = all:1 |
+| cold | real:2 | = all:2 | = all:2 | = all:2 |
+| prev_traj | all:1 | 1.14x (5, 1e-3) R 6/8 [8e-3] | **1.21x** (5, 3e-3) R 5.5/8 [8e-3] | 1.02x (3, 3e-3) R 7.5/8 [9e-3] |
+| prev_traj | all:2 | 0.96x (5, 3e-3) R 7/9 [1e-2] | 1.04x (5, 1e-2) R 6.5/8 [6e-3] | 0.97x (5, 1e-2) R 7/9 [7e-3] |
+| prev_traj | real:1 | = all:1 | = all:1 | = all:1 |
+| prev_traj | real:2 | 1.03x (3, 1e-2) R 7.5/9 [8e-3] | 1.04x (5, 1e-2) R 6.5/8 [7e-3] | 0.97x (5, 1e-2) R 7/9 [7e-3] |
+
+(Cold with W = 2, not in this run, reaches 1.11x: Study 2. In `safe_speedup_vs_gap_*.png` the
+`all:1` line is hidden under `real:1`, which is identical.)
+
+### Why the warm start fails on some frames
+
+Per case at gap 1, prev_traj, W = 10, rule all:1 (R, real-dim error, chunk change):
+
+| tol | a0 | a1 | a2 | a3 | a4 | a5 | a6 | a7 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1e-2, seed 1 | 1, 6e-7, 1e-6 | 1, 2e-2, 5e-3 | 3, 6e-4, 8e-3 | **1, 9e-2**, 4e-2 | 7, 5e-4, 2e-1 | **1, 1e-1**, 6e-2 | 1, 5e-3, 2e-3 | 7, 5e-4, 2e-1 |
+| 1e-2, seed 0 | 1, 9e-7, 2e-6 | 1, 5e-3, 2e-3 | 3, 8e-4, 9e-3 | 1, 7e-3, 3e-3 | 6, 5e-4, 3e-2 | 1, 3e-3, 7e-4 | 1, 6e-3, 3e-3 | 7, 7e-4, 1e-1 |
+
+On frames a3 and a5 (seed 1) Picard accepts the whole window after **one round** with a 9–10% error.
+The change between the guess and one Picard update is x_new − x_old = (x_new − x*) − (x_old − x*):
+if one round barely reduces the guess's error (the field corrects it slowly in that direction), the
+change is small although the error is not, and "two rounds agree" reports convergence. A second
+confirming round does not help, because the next round barely moves the answer either. On seed 0
+the same frames happened to start closer (chunk change 7e-4–3e-3 vs 4e-2–6e-2), which is why §8's
+gap-1 result looked so clean. Frames where the chunk changes a lot (a4, a7) are handled correctly:
+the guess is visibly wrong, R = 7, and the answer is accurate.
+
+### Pooled over both seeds (16 cases per gap; W ∈ {3, 5, 10}, tol ∈ {3e-2, 1e-2, 1e-3}; rule all:1)
+
+| worst-case real-dim error allowed | cold, any gap | warm, gap 1 | warm, gap 5 | warm, gap 10 |
+| --- | --- | --- | --- | --- |
+| 1% | 0.93–0.94x | **1.25x** (W 3, tol 1e-3) | 1.08x (W 5, tol 1e-3) | none |
+| 3% | 0.93–0.94x | 1.25x | 1.36x (W 3, tol 1e-2) | 0.96x |
+| 10% | 0.96x | 1.75x (W 5, tol 1e-2) | 1.46x | 0.96x |
+| no limit: median at W = 10, tol 1e-2 | 0.72x | 3.61x | 1.35x | 0.96x |
+
+### What it means
+
+1. **Neither stricter rule helps.** Real-dims-only gives exactly the old result (the largest changes
+   are on the real dims anyway). A confirming round costs one round on every frame and still misses
+   frames where the guess barely moves.
+2. **With a 1% worst-case requirement, warm start is worth ~1.1–1.25x**, about what cold start gets
+   with W = 2. The 3.6x median comes from frames where the guess is already right; the tolerance
+   that keeps the other frames accurate removes most of the gain.
+3. **Picard's stopping test measures change, not error.** With a good but imperfect guess and a
+   field that corrects it slowly, the two come apart. A safe Picard would need an error estimate
+   (e.g. from the contraction rate across rounds), which costs more rounds, the thing we are trying
+   to save.
+4. **Whether 1% is the right bar is open.** If the bf16 sequential sampler already differs from
+   fp32 by several % on these sensitive frames, a Picard error of that size is within precision
+   noise. Not measured yet (§11).
+
+## 10. Pitfalls we hit
 
 | Problem | Symptom | Fix |
 | --- | --- | --- |
@@ -305,30 +480,36 @@ also rules out tolerances much below 1e-2.
 | Euler login node may not run scripts | — | setup is a Slurm job too (`scripts/setup_pi0_env.sh`) |
 | Gated tokenizer (`google/paligemma-3b-pt-224`) | 401/403 at the tokenizer step | accept the Gemma license on the Hub; token in `~/.cache/huggingface/token` (mode 600) |
 | Frames chosen evenly over a subset can repeat states | identical rows in the per-frame table | sample more frames / noise seeds; treat 16 frames as ~10 samples |
+| A job's output file left uncommitted on Euler, later committed from a laptop | `git pull` aborts: "untracked working tree files would be overwritten" | move the Euler copy aside, pull, compare; commit only the raw CSVs from Euler |
 
-## 9. Open items
+## 11. Open items
 
-- **Previous-chunk warm start** (proposal stretch goal; the one lever that attacks the floor in §3).
-  A robot calls π0 repeatedly on observations that change little. Starting Picard from the previous
-  chunk's denoising trajectory (same noise) at a nearby frame of the same episode could make the
-  first guess nearly right; at the solution, R = 1 (tested). Needs a sweep over consecutive frames
-  and frame gaps (`picard_solve(init=<trajectory>)` already supports it).
-- **Convergence on the 7 real dims only**: the padding dims are discarded but still feed back into
-  the network; check whether testing only the real dims lowers R without raising the final-action error.
+- **Is 1% the right bar?** Measure bf16-vs-fp32 *sequential* error on the frames where Picard fails
+  (a3, a5 at seed 1). If precision alone moves them by several %, the safe target should be set
+  relative to that noise, and the safe speedups in §9 rise accordingly.
+- **An error estimate instead of a change test**, e.g. from the per-round contraction rate; it would
+  need extra rounds, so it may not pay off.
+- **Warm start in a closed loop**: chain calls so each starts from the previous *Picard* result,
+  and compare reused vs fresh noise.
 - **R in bf16** on the GPU, at tolerances ≥ 1e-2 (the bf16 noise floor).
-- **More samples**: `sbatch scripts/run_pi0_study.sh --noise-seeds 1` appends to the same CSVs.
+- **More samples**: `--noise-seeds 2` on either Euler script appends to the same CSVs.
 
-## 10. Reproduce
+## 12. Reproduce
 
 ```bash
 # local (CPU)
 python -m venv .venv && .venv/bin/pip install -r reference/requirements.txt
-cd reference && ../.venv/bin/python -m pytest -q                      # 20 tests
+cd reference && ../.venv/bin/python -m pytest -q                      # 28 tests
 ../.venv/bin/python study_convergence.py --preset small --out ../results/phase2/small
 ../.venv/bin/python study_convergence.py --preset small --replot      # redraw plots only
 ../.venv/bin/python trained_pi0.py --summarise --out ../results/phase2/pi0_libero
+../.venv/bin/python warmstart.py --backend small --n-anchors 3        # warm-start smoke test
+../.venv/bin/python warmstart.py --summarise --out ../results/phase2/pi0_libero_warmstart
+../.venv/bin/python warmstart.py --summarise --out ../results/phase2/pi0_libero_strict
 
 # Euler (all through sbatch, from the repo root; token in ~/.cache/huggingface/token first)
 sbatch scripts/setup_pi0_env.sh          # venv, LeRobot, downloads, GPU check (once)
 sbatch scripts/run_pi0_study.sh          # -> results/phase2/pi0_libero/{runs,straightness}.csv
+sbatch scripts/run_pi0_warmstart.sh      # -> results/phase2/pi0_libero_warmstart/warmstart.csv
+sbatch scripts/run_pi0_strict.sh         # -> results/phase2/pi0_libero_strict/warmstart.csv
 ```

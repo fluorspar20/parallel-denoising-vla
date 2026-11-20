@@ -14,6 +14,8 @@ One round, with window start s (x_0..x_s are final) and window end e = min(s+W, 
   4. err_k = max|x_k^new - x_k^old| / scale                <- the reduction
   5. m = first k in (s, e] with err_k > tol (e+1 if none). x_m^new only used inputs
      x_s..x_{m-1}, which all stopped changing, so x_0..x_m are final: s <- min(m, e).
+     Stricter variants: `confirm` = c requires err_k <= tol in c rounds in a row, and
+     `err_dims` measures err_k on chosen action dims only (e.g. pi0's 7 real ones).
 x_{s+1}^new is computed from the final x_s, so s advances by at least 1 per round and
 Picard needs at most d rounds; with W = 1 it is exactly the sequential sampler.
 
@@ -54,15 +56,17 @@ class PicardResult:
 
 
 def picard(p, ctx, cfg, W, tol, init="copy", max_rounds=None, scale=None,
-           batched=True, record=False):
+           batched=True, record=False, confirm=1, err_dims=None):
     """Run sliding-window Picard on our reference model. Returns a PicardResult.
     See picard_solve for the arguments."""
     def f(x, ks):
         return velocities(p, ctx, cfg, x, ks, batched)
-    return picard_solve(f, ctx["noise"], cfg.num_steps, W, tol, init, max_rounds, scale, record)
+    return picard_solve(f, ctx["noise"], cfg.num_steps, W, tol, init, max_rounds, scale, record,
+                        confirm, err_dims)
 
 
-def picard_solve(f, x0, d, W, tol, init="copy", max_rounds=None, scale=None, record=False):
+def picard_solve(f, x0, d, W, tol, init="copy", max_rounds=None, scale=None, record=False,
+                 confirm=1, err_dims=None):
     """Sliding-window Picard for any velocity function. Returns a PicardResult.
 
     f      f(x [n, H, A], ks [n] step indices) -> velocities [n, H, A]: one batched call.
@@ -76,9 +80,16 @@ def picard_solve(f, x0, d, W, tol, init="copy", max_rounds=None, scale=None, rec
              "extrapolate" x_k = last produced state + (k - filled) * dt * last velocity
              tensor [d+1, H, A]  a given trajectory, e.g. the previous action chunk's
     scale  normaliser for the error (default: std of the starting noise x_0)
+    confirm   rounds in a row a state's change must stay <= tol before it is accepted
+              (1 = accept as soon as two successive rounds agree; 2 = one extra confirming round)
+    err_dims  action dims the change is measured on (e.g. slice(0, 7) = pi0's real dims;
+              None = all). The other dims are still updated, only not checked.
     """
     if not 1 <= W <= d:
         raise ValueError(f"window W={W} must be in 1..d={d}")
+    if confirm < 1:
+        raise ValueError(f"confirm={confirm} must be >= 1")
+    dims = slice(None) if err_dims is None else err_dims
     dt = -1.0 / d
     scale = float(x0.std()) if scale is None else float(scale)
     max_rounds = d if max_rounds is None else max_rounds
@@ -93,6 +104,7 @@ def picard_solve(f, x0, d, W, tol, init="copy", max_rounds=None, scale=None, rec
 
     res = PicardResult(xs=xs, rounds=0, nfe=0)
     s, filled, v_last = 0, 0, None     # x_0..x_filled have been produced by some round
+    ok = torch.zeros(d + 1, dtype=torch.long)   # rounds in a row each state has stayed within tol
     while s < d:
         if res.rounds == max_rounds:
             res.converged = False
@@ -112,7 +124,7 @@ def picard_solve(f, x0, d, W, tol, init="copy", max_rounds=None, scale=None, rec
         new = xs[s] + dt * torch.cumsum(v, dim=0)                    # x_{s+1} .. x_e
 
         # 4. per-step change (reduction), then accept the converged prefix
-        err = (new - xs[s + 1:e + 1]).abs().amax(dim=(1, 2)) / scale
+        err = (new - xs[s + 1:e + 1])[..., dims].abs().amax(dim=(1, 2)) / scale
         xs[s + 1:e + 1] = new
         res.rounds += 1
         res.nfe += e - s
@@ -121,7 +133,9 @@ def picard_solve(f, x0, d, W, tol, init="copy", max_rounds=None, scale=None, rec
         if record:
             res.snapshots.append(xs.clone())
 
-        bad = torch.nonzero(err > tol)
+        within = (err <= tol).cpu()
+        ok[s + 1:e + 1] = torch.where(within, ok[s + 1:e + 1] + 1, torch.zeros_like(within, dtype=torch.long))
+        bad = torch.nonzero(ok[s + 1:e + 1] < confirm)
         m = s + 1 + int(bad[0]) if bad.numel() else e + 1
         s = min(m, e)
         if e > filled:
