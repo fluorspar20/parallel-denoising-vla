@@ -29,6 +29,7 @@
 // never accepted (torch's `err > tol` is False for NaN, which would accept it).
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 #include "common.cuh"
@@ -78,5 +79,24 @@ inline void picard_update(float* x, const float* v, float dt, int W, int n, cons
     }
     picard_update_kernel<<<1, kPicardThreads, n * sizeof(float), stream>>>(x, v, dt, W, n, scale,
                                                                           tol, err, advance);
+    CUDA_CHECK_LAUNCH();
+}
+
+// Copy-init guess (reference/picard.py step 1): dst[r] = src for r = 0..rows-1,
+// i.e. x_{filled+1} .. x_e <- x_filled, in one launch instead of `rows` copies.
+// src and dst must not overlap (src is the row just before dst in the sampler).
+__global__ void broadcast_row_kernel(const float* __restrict__ src, float* __restrict__ dst,
+                                     int rows, int n) {
+    const size_t total = size_t(rows) * n;
+    const size_t stride = size_t(gridDim.x) * blockDim.x;
+    for (size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < total; i += stride)
+        dst[i] = src[i % n];
+}
+
+inline void broadcast_row(const float* src, float* dst, int rows, int n, cudaStream_t stream = 0) {
+    if (rows <= 0) return;
+    constexpr int kThreads = 256;
+    const int blocks = int(std::min<size_t>((size_t(rows) * n + kThreads - 1) / kThreads, 1024));
+    broadcast_row_kernel<<<blocks, kThreads, 0, stream>>>(src, dst, rows, n);
     CUDA_CHECK_LAUNCH();
 }
