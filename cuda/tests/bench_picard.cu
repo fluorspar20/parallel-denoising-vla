@@ -13,6 +13,13 @@
 //         formula   d / (R c(W)), the Phase 1/2 prediction
 //       and the action chunk's distance to the sequential bf16 one (sanity:
 //       a fast but wrong run must not be reported).
+//   [3] where an eager round's time goes, per window size w:
+//         launch    eager call - graph call (CPU launching ~100 kernels)
+//         init      broadcast_row of w stale states (copy-init guess)
+//         update    picard_update (scan + states + err + advance)
+//         sync      reading the advance back to the CPU (copy + wait)
+//       and a check that the parts add up: sum over each case's rounds of a
+//       full eager round vs that case's measured time in [2].
 //
 // Usage: ./build/bench_picard [data_dir] [fp32|bf16] [repeats]
 //        (defaults: data/small bf16 11)
@@ -157,6 +164,55 @@ int main(int argc, char** argv) {
     }
     std::printf("\n  ideal = sum of the rounds' graph call times (no launch, update or sync cost);\n"
                 "  formula = d / (R c(W)); vs graph / vs eager = measured speedup over that baseline.\n");
+
+    // ------------------------------------------------------------- [3]
+    // Same pieces as one PicardSampler round, on scratch buffers: trajectory
+    // rows x_0..x_w (pic_xs), velocities vout, scale 1, the stale guess = all w.
+    DeviceBuffer scale(std::vector<float>{1.f}), err(d);
+    DeviceArray<int> adv(1);
+    PinnedInt host_adv;
+    auto init = [&](int w) { broadcast_row(pic_xs.ptr, pic_xs.ptr + n, w, n, s); };
+    auto eager_call = [&](int w) {
+        forward(m, ws, pic_xs.ptr, m.time_emb.ptr, vout.ptr, w, nullptr, s);
+    };
+    auto update = [&](int w) {
+        picard_update(pic_xs.ptr, vout.ptr, -1.f / d, w, n, scale.ptr, 1e-2f, err.ptr, adv.ptr, s);
+    };
+    auto readback = [&] {
+        CUDA_CHECK(cudaMemcpyAsync(host_adv.ptr, adv.ptr, sizeof(int), cudaMemcpyDeviceToHost, s));
+        CUDA_CHECK(cudaStreamSynchronize(s));
+    };
+    std::vector<Variant> parts;                           // 5 per w, in this order
+    for (int w = 1; w <= d; ++w) {
+        parts.push_back({"eager", [&, w] { eager_call(w); }, 20, {}});
+        parts.push_back({"init", [&, w] { init(w); }, 50, {}});
+        parts.push_back({"update", [&, w] { update(w); }, 50, {}});
+        parts.push_back({"update+sync", [&, w] { update(w); readback(); }, 50, {}});
+        parts.push_back({"round", [&, w] { init(w); eager_call(w); update(w); readback(); }, 20, {}});
+    }
+    measure(parts, s, repeats);
+    std::vector<float> t_round(d + 1);
+    std::printf("\n[3] one eager round, by part (us, median of %d)\n", repeats);
+    std::printf("  %-4s %9s %9s %9s %9s %9s %9s %11s\n", "w", "graph", "eager", "launch", "init",
+                "update", "sync", "full round");
+    for (int w = 1; w <= d; ++w) {
+        const Variant* p = &parts[size_t(w - 1) * 5];
+        const float eager = summarize(p[0].samples).median, ini = summarize(p[1].samples).median,
+                    upd = summarize(p[2].samples).median, upd_sync = summarize(p[3].samples).median;
+        t_round[w] = summarize(p[4].samples).median;
+        std::printf("  %-4d %9.1f %9.1f %9.1f %9.1f %9.1f %9.1f %11.1f\n", w, t_call[w], eager,
+                    eager - t_call[w], ini, upd, upd_sync - upd, t_round[w]);
+    }
+    std::printf("\n  do the parts add up?  sum of full rounds vs measured Picard (ms)\n"
+                "  (sum counts an init in every round and leaves out the one std(x_0) per chunk)\n");
+    std::printf("  %-5s %-3s %10s %10s %8s\n", "tol", "W", "sum", "measured", "diff");
+    for (size_t i = 0; i < cases.size(); ++i) {
+        double sum = 0.0;
+        for (int w : cases[i].widths) sum += t_round[w];
+        const float meas = summarize(chunks[2 + i].samples).median;
+        std::printf("  %-5.0e %-3d %10.3f %10.3f %7.0f%%\n", cases[i].tol, cases[i].W,
+                    sum / 1000.0, meas / 1000.0, 100.0 * (meas - sum) / meas);
+    }
 
     CUDA_CHECK(cudaStreamDestroy(s));
     return 0;
