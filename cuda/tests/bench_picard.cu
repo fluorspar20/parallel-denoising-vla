@@ -21,11 +21,14 @@
 //       and a check that the parts add up: sum over each case's rounds of a
 //       full eager round vs that case's measured time in [2].
 //
-// Usage: ./build/bench_picard [data_dir] [fp32|bf16] [repeats]
-//        (defaults: data/small bf16 11)
+// Usage: ./build/bench_picard [data_dir] [fp32|bf16] [repeats] [out.csv]
+//        (defaults: data/small bf16 11, no CSV). The CSV has one row per
+//        Picard case of [2], with both baselines repeated on every row.
+//        Normally run via scripts/run_picard_bench.sh.
 
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <string>
 #include <vector>
@@ -71,6 +74,7 @@ int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "data/small";
     const std::string prec = argc > 2 ? argv[2] : "bf16";
     const int repeats = argc > 3 ? std::atoi(argv[3]) : 11;
+    const std::string csv_path = argc > 4 ? argv[4] : "";
     print_device_info();
     const Dataset ds(dir);
     Model m(ds);
@@ -164,6 +168,34 @@ int main(int argc, char** argv) {
     }
     std::printf("\n  ideal = sum of the rounds' graph call times (no launch, update or sync cost);\n"
                 "  formula = d / (R c(W)); vs graph / vs eager = measured speedup over that baseline.\n");
+    if (!csv_path.empty()) {
+        std::ofstream f(csv_path);
+        if (!f) {
+            std::fprintf(stderr, "cannot write %s\n", csv_path.c_str());
+            return 1;
+        }
+        cudaDeviceProp p;
+        CUDA_CHECK(cudaGetDeviceProperties(&p, 0));
+        f << "gpu,precision,d,repeats,tol,W,R,nfe,converged,picard_ms,picard_spread,ideal_ms,"
+             "formula_speedup,seq_graph_ms,seq_eager_ms,speedup_vs_graph,speedup_vs_eager,"
+             "err_vs_seq\n";
+        for (size_t i = 0; i < cases.size(); ++i) {
+            const PicardCase& pc = cases[i];
+            const Summary sm = summarize(chunks[2 + i].samples);
+            double ideal = 0.0;
+            for (int w : pc.widths) ideal += t_call[w];
+            char row[512];
+            std::snprintf(row, sizeof(row),
+                          "\"%s\",%s,%d,%d,%g,%d,%d,%d,%d,%.4f,%.3f,%.4f,%.3f,%.4f,%.4f,%.3f,%.3f,%.3e\n",
+                          p.name, precision_name(m.prec), d, repeats, pc.tol, pc.W, pc.st.rounds,
+                          pc.st.nfe, int(pc.st.converged), sm.median / 1000.f, sm.spread(),
+                          ideal / 1000.0, double(d) / (pc.st.rounds * (t_call[pc.W] / t_call[1])),
+                          seq_g.median / 1000.f, seq_e.median / 1000.f, seq_g.median / sm.median,
+                          seq_e.median / sm.median, pc.err_vs_seq);
+            f << row;
+        }
+        std::printf("  wrote %s\n", csv_path.c_str());
+    }
 
     // ------------------------------------------------------------- [3]
     // Same pieces as one PicardSampler round, on scratch buffers: trajectory
