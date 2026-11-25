@@ -1,12 +1,14 @@
-// Phase 3 benchmark: time per action chunk, eager Picard vs the sequential
-// baseline (not a test; scripts/run_tests.sh skips bench_*).
+// Phase 3 benchmark: time per action chunk, Picard (eager and graph mode) vs
+// the sequential baseline (not a test; scripts/run_tests.sh skips bench_*).
 //
 //   [1] network time per call for every window size w = 1..d (one CUDA Graph
 //       per w): c(w) = t(w) / t(1)
 //   [2] per action chunk, median of repeats, all variants timed in turn:
 //         seq graph   sample_euler as one CUDA Graph   (the baseline of record)
 //         seq eager   sample_euler launched kernel by kernel
-//         picard      PicardSampler (eager: CPU sync per round), per tol and W
+//         picard      PicardSampler, eager (kernels launched one by one), per tol and W
+//         graph       PicardSampler graph mode (one CUDA Graph replay per round;
+//                     same rounds, bit-identical result), per tol and W
 //       For Picard also:
 //         ideal     sum over its rounds of the graph time of a w-state call:
 //                   the time if the rounds cost nothing but the network
@@ -23,13 +25,15 @@
 //
 // Usage: ./build/bench_picard [data_dir] [fp32|bf16] [repeats] [out.csv]
 //        (defaults: data/small bf16 11, no CSV). The CSV has one row per
-//        Picard case of [2], with both baselines repeated on every row.
+//        Picard case of [2] (eager and graph columns), with both baselines
+//        repeated on every row.
 //        Normally run via scripts/run_picard_bench.sh.
 
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -137,14 +141,42 @@ int main(int argc, char** argv) {
         pc.err_vs_seq = rel_err(std::vector<float>(x.begin() + size_t(d) * n, x.end()), seq_actions);
     }
 
+    // Graph mode: one sampler per case, so each keeps its own captured graphs
+    // (one shared sampler would recapture whenever W or tol changes, and the
+    // interleaved timing would include capture). One untimed run each captures
+    // the graphs and checks the rounds match eager mode.
+    std::vector<std::unique_ptr<PicardSampler>> gps;
+    std::vector<DeviceBuffer> gxs;
+    for (auto& pc : cases) {
+        gps.push_back(std::make_unique<PicardSampler>(c, d));
+        gxs.emplace_back(traj_n);
+        gxs.back().upload(noise.data.data(), n);
+        PicardOptions o{pc.W, pc.tol};
+        o.graphs = true;
+        const PicardStats st = gps.back()->run(m, ws, gxs.back().ptr, o, s);
+        if (st.rounds != pc.st.rounds || st.nfe != pc.st.nfe) {
+            std::fprintf(stderr, "graph mode took different rounds (tol %g W %d)\n", pc.tol, pc.W);
+            return 1;
+        }
+    }
+
+    // chunks: [0] seq graph, [1] seq eager, then per case i: [2+2i] eager, [3+2i] graph
     std::vector<Variant> chunks;
     chunks.push_back({"seq graph", [&] { seq_graph.launch(s); }, 5, {}});
     chunks.push_back({"seq eager", [&] { sample_euler(m, ws, seq_xs.ptr, seq_vs.ptr, s); }, 5, {}});
-    for (auto& pc : cases)
-        chunks.push_back({"picard", [&, W = pc.W, tol = pc.tol] {
-                              ps.run(m, ws, pic_xs.ptr, {W, tol}, s);
+    for (size_t i = 0; i < cases.size(); ++i) {
+        const int W = cases[i].W;
+        const float tol = cases[i].tol;
+        chunks.push_back({"picard eager", [&, W, tol] { ps.run(m, ws, pic_xs.ptr, {W, tol}, s); }, 5, {}});
+        chunks.push_back({"picard graph", [&, i, W, tol] {
+                              PicardOptions o{W, tol};
+                              o.graphs = true;
+                              gps[i]->run(m, ws, gxs[i].ptr, o, s);
                           }, 5, {}});
+    }
     measure(chunks, s, repeats);
+    auto eager_of = [&](size_t i) { return summarize(chunks[2 + 2 * i].samples); };
+    auto graph_of = [&](size_t i) { return summarize(chunks[3 + 2 * i].samples); };
 
     const Summary seq_g = summarize(chunks[0].samples), seq_e = summarize(chunks[1].samples);
     std::printf("\n[2] per action chunk (ms, median of %d)\n", repeats);
@@ -152,22 +184,22 @@ int main(int argc, char** argv) {
                 seq_g.median / 1000.f, 100.f * seq_g.spread());
     std::printf("  seq eager  %7.3f ms (spread %2.0f%%)\n", seq_e.median / 1000.f,
                 100.f * seq_e.spread());
-    std::printf("\n  %-5s %-3s %-3s %-4s %9s %7s %9s %9s %9s %9s %10s\n", "tol", "W", "R", "nfe",
-                "picard ms", "spread", "ideal ms", "formula", "vs graph", "vs eager",
+    std::printf("\n  %-5s %-3s %-3s %-4s %9s %9s %9s %9s %10s %10s %10s\n", "tol", "W", "R", "nfe",
+                "eager ms", "graph ms", "ideal ms", "formula", "eager/seq", "graph/seq",
                 "err vs seq");
     for (size_t i = 0; i < cases.size(); ++i) {
         const PicardCase& pc = cases[i];
-        const Summary sm = summarize(chunks[2 + i].samples);
+        const Summary se = eager_of(i), sg = graph_of(i);
         double ideal = 0.0;
         for (int w : pc.widths) ideal += t_call[w];
         const double formula = double(d) / (pc.st.rounds * (t_call[pc.W] / t_call[1]));
-        std::printf("  %-5.0e %-3d %-3d %-4d %9.3f %6.0f%% %9.3f %8.2fx %8.2fx %8.2fx %10.1e%s\n",
-                    pc.tol, pc.W, pc.st.rounds, pc.st.nfe, sm.median / 1000.f,
-                    100.f * sm.spread(), ideal / 1000.0, formula, seq_g.median / sm.median,
-                    seq_e.median / sm.median, pc.err_vs_seq, pc.st.converged ? "" : "  NOT CONVERGED");
+        std::printf("  %-5.0e %-3d %-3d %-4d %9.3f %9.3f %9.3f %8.2fx %9.2fx %9.2fx %10.1e%s\n",
+                    pc.tol, pc.W, pc.st.rounds, pc.st.nfe, se.median / 1000.f, sg.median / 1000.f,
+                    ideal / 1000.0, formula, seq_g.median / se.median, seq_g.median / sg.median,
+                    pc.err_vs_seq, pc.st.converged ? "" : "  NOT CONVERGED");
     }
     std::printf("\n  ideal = sum of the rounds' graph call times (no launch, update or sync cost);\n"
-                "  formula = d / (R c(W)); vs graph / vs eager = measured speedup over that baseline.\n");
+                "  formula = d / (R c(W)); eager/seq, graph/seq = speedup over the seq graph baseline.\n");
     if (!csv_path.empty()) {
         std::ofstream f(csv_path);
         if (!f) {
@@ -178,20 +210,22 @@ int main(int argc, char** argv) {
         CUDA_CHECK(cudaGetDeviceProperties(&p, 0));
         f << "gpu,precision,d,repeats,tol,W,R,nfe,converged,picard_ms,picard_spread,ideal_ms,"
              "formula_speedup,seq_graph_ms,seq_eager_ms,speedup_vs_graph,speedup_vs_eager,"
-             "err_vs_seq\n";
+             "err_vs_seq,picard_graph_ms,picard_graph_spread,graph_speedup_vs_graph\n";
         for (size_t i = 0; i < cases.size(); ++i) {
             const PicardCase& pc = cases[i];
-            const Summary sm = summarize(chunks[2 + i].samples);
+            const Summary sm = eager_of(i), sg = graph_of(i);
             double ideal = 0.0;
             for (int w : pc.widths) ideal += t_call[w];
-            char row[512];
+            char row[640];
             std::snprintf(row, sizeof(row),
-                          "\"%s\",%s,%d,%d,%g,%d,%d,%d,%d,%.4f,%.3f,%.4f,%.3f,%.4f,%.4f,%.3f,%.3f,%.3e\n",
+                          "\"%s\",%s,%d,%d,%g,%d,%d,%d,%d,%.4f,%.3f,%.4f,%.3f,%.4f,%.4f,%.3f,%.3f,%.3e,"
+                          "%.4f,%.3f,%.3f\n",
                           p.name, precision_name(m.prec), d, repeats, pc.tol, pc.W, pc.st.rounds,
                           pc.st.nfe, int(pc.st.converged), sm.median / 1000.f, sm.spread(),
                           ideal / 1000.0, double(d) / (pc.st.rounds * (t_call[pc.W] / t_call[1])),
                           seq_g.median / 1000.f, seq_e.median / 1000.f, seq_g.median / sm.median,
-                          seq_e.median / sm.median, pc.err_vs_seq);
+                          seq_e.median / sm.median, pc.err_vs_seq, sg.median / 1000.f, sg.spread(),
+                          seq_g.median / sg.median);
             f << row;
         }
         std::printf("  wrote %s\n", csv_path.c_str());
@@ -241,7 +275,7 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < cases.size(); ++i) {
         double sum = 0.0;
         for (int w : cases[i].widths) sum += t_round[w];
-        const float meas = summarize(chunks[2 + i].samples).median;
+        const float meas = eager_of(i).median;
         std::printf("  %-5.0e %-3d %10.3f %10.3f %7.0f%%\n", cases[i].tol, cases[i].W,
                     sum / 1000.0, meas / 1000.0, 100.0 * (meas - sum) / meas);
     }
