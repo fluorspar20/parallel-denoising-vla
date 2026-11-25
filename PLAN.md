@@ -6,7 +6,7 @@ c(5) = 1.70). **Phase 2 done (the go/no-go)**: R = 5-8 at d = 10 on both random 
 usable tolerances: plain Picard is a no-go at d = 10. Warm start from the previous call's trajectory: median
 1.8-3.6x when re-planning every <= 5 frames, but only ~1.1-1.25x once the worst-case action error must stay <= 1%
 (the stopping test accepts warm guesses that barely move; stricter rules do not fix it). `docs/phase2/summary.md`.
-**Phase 3 done**: CUDA Picard sampler,
+**Phase 3 done** (branch `phase3`, pending team review): CUDA Picard sampler,
 measured on the RTX 4000 Ada (bf16): graph-mode Picard 1.28x (tol 1e-1) / 1.07x (tol 1e-2) over the 5.23 ms sequential graph,
 within ~3% of the network-only ideal; previous-chunk warm start up to 3.65x when consecutive chunks are nearly identical,
 no gain beyond a few percent of change (`docs/phase3/summary.md`). Next: measure the real chunk-to-chunk change on trained pi0.
@@ -28,7 +28,7 @@ Course deadline: **TBD (fill in)**. Phases 1 and 2 are done; Phase 3 is next.
 |---|---|---|
 | 1 - Baseline | done (`phase1`) | done |
 | 2 - Picard reference + convergence | done (`phase2`) | done |
-| 3 - Batched CUDA + Picard kernels | done (`phase3`) | done |
+| 3 - Batched CUDA + Picard kernels | done (`phase3`, pending review) | done |
 | 4 - Precision, optimisation, cost breakdown | TBD | TBD |
 | 5 - Large model, report, demo | TBD | TBD |
 
@@ -71,7 +71,7 @@ Course deadline: **TBD (fill in)**. Phases 1 and 2 are done; Phase 3 is next.
 - Deliverable: R-vs-tolerance / R-vs-W / R-vs-d tables and plots, action error per tolerance; go/no-go note;
   Picard reference trajectories for CUDA validation.
 
-## Phase 3 - Batched multi-step CUDA + Picard kernels (done)
+## Phase 3 - Batched multi-step CUDA + Picard kernels (done, pending team review)
 - **Done.** Scan (serial and Hillis-Steele), convergence reductions, a fused scan + update + convergence + advance kernel,
   and `PicardSampler` (copy or warm-start init; eager, or one CUDA Graph per window start + one 4-byte host sync per round,
   i.e. option (b) below). Validated round by round against PyTorch; graph mode bit-identical to eager. Per-round costs measured

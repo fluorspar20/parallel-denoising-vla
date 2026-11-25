@@ -7,8 +7,8 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
 ## Status (keep this section current)
 
 - **Phase 1 (fair, profiled sequential baseline): done.** bf16 CUDA model, 5.29 ms per
-  action chunk (2.12x faster than our first version). Its "ceiling 2.6–2.9x at W = 5 if R = 2"
-  assumed an R the algorithm cannot reach (Phase 2: R ≥ 4 at W = 5). Read
+  action chunk (2.12x faster than our first version); best-case Picard ceiling 2.6–2.9x at
+  W = 5 if R = 2 (see Phase 2/3: R = 2 is not reachable from noise). Read
   `docs/phase1/summary.md` first, `docs/phase1/deep-dive.md` for every number, kernel
   decision and pitfall.
 - **Phase 2 (Picard in PyTorch, measure R): main study done.** R = 5–8 at d = 10 on random
@@ -17,7 +17,7 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
   previous call (`reference/warmstart.py`): median 1.8–3.6x when re-planning every ≤ 5 frames,
   but ~1.1–1.25x once the worst-case action error must stay ≤ 1% (stricter stopping rules,
   `scripts/run_pi0_strict.sh`, do not fix it). Read `docs/phase2/summary.md`.
-- **Phase 3 (Picard in CUDA): done.** `PicardSampler` matches PyTorch round by round; graph
+- **Phase 3 (Picard in CUDA): done on branch `phase3`, pending team review.** `PicardSampler` matches PyTorch round by round; graph
   mode is within ~3% of the network-only ideal. Measured on the RTX 4000 Ada (bf16): plain
   Picard 1.28x (tol 1e-1) / 1.07x (tol 1e-2) over the 5.23 ms sequential graph; warm start
   from the previous chunk up to 3.65x (R = 1, W = 10) when consecutive chunks are nearly
@@ -73,9 +73,9 @@ sequential velocities (tested), which is the Picard primitive.
 # once, on Euler (CPU-only torch is enough):
 python reference/export.py --preset small            # -> data/small/
 # GPU session:
-srun -p instruction -w euler03 --gres=gpu:rtx4000ada:1 -t 20 --pty bash
+srun -p instruction -w euler01 --gres=gpu:rtx4000ada:1 -t 20 --pty bash
 bash scripts/check_gpu.sh || exit                   # aborts on the slower SFF card
-# (2026-11-25: euler01 kept giving the SFF card; euler03 / euler04 gave the regular one)
+# if it aborts, try another node (2026-11-25: -w euler03 / euler04 gave the regular card)
 module load nvidia/cuda
 make && ./build/test_forward data/small
 ```
