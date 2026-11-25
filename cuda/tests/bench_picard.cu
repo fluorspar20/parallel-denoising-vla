@@ -15,6 +15,10 @@
 //         formula   d / (R c(W)), the Phase 1/2 prediction
 //       and the action chunk's distance to the sequential bf16 one (sanity:
 //       a fast but wrong run must not be reported).
+//       Warm start (graph mode, PicardInit::Given from the previous chunk's
+//       trajectory, here the sequential one: the "scene did not change" best
+//       case of reference/study_warm_start.py). The time includes copying the
+//       guess into the trajectory buffer.
 //   [3] where an eager round's time goes, per window size w:
 //         launch    eager call - graph call (CPU launching ~100 kernels)
 //         init      broadcast_row of w stale states (copy-init guess)
@@ -174,6 +178,32 @@ int main(int argc, char** argv) {
                               gps[i]->run(m, ws, gxs[i].ptr, o, s);
                           }, 5, {}});
     }
+    // Warm start: chunks [2 + 2 * cases.size() + j]
+    const size_t warm0 = chunks.size();
+    const std::vector<int> warm_W = {2, 5, d};
+    const float warm_tol = 1e-2f;
+    DeviceBuffer guess(seq_h);
+    std::vector<std::unique_ptr<PicardSampler>> wps;
+    std::vector<DeviceBuffer> wxs;
+    std::vector<PicardStats> wst;
+    std::vector<double> werr;
+    for (size_t j = 0; j < warm_W.size(); ++j) {
+        wps.push_back(std::make_unique<PicardSampler>(c, d));
+        wxs.emplace_back(traj_n);
+    }
+    auto warm_run = [&](size_t j) {
+        CUDA_CHECK(cudaMemcpyAsync(wxs[j].ptr, guess.ptr, traj_n * sizeof(float),
+                                   cudaMemcpyDeviceToDevice, s));
+        PicardOptions o{warm_W[j], warm_tol, PicardInit::Given};
+        o.graphs = true;
+        return wps[j]->run(m, ws, wxs[j].ptr, o, s);
+    };
+    for (size_t j = 0; j < warm_W.size(); ++j) {          // untimed: capture + check
+        wst.push_back(warm_run(j));
+        const std::vector<float> x = wxs[j].download();
+        werr.push_back(rel_err(std::vector<float>(x.begin() + size_t(d) * n, x.end()), seq_actions));
+        chunks.push_back({"picard warm", [&, j] { warm_run(j); }, 5, {}});
+    }
     measure(chunks, s, repeats);
     auto eager_of = [&](size_t i) { return summarize(chunks[2 + 2 * i].samples); };
     auto graph_of = [&](size_t i) { return summarize(chunks[3 + 2 * i].samples); };
@@ -200,6 +230,16 @@ int main(int argc, char** argv) {
     }
     std::printf("\n  ideal = sum of the rounds' graph call times (no launch, update or sync cost);\n"
                 "  formula = d / (R c(W)); eager/seq, graph/seq = speedup over the seq graph baseline.\n");
+    std::printf("\n  warm start from the previous chunk's trajectory (scene unchanged), graph mode, "
+                "tol %.0e\n", warm_tol);
+    std::printf("  %-3s %-3s %-4s %9s %7s %10s %10s\n", "W", "R", "nfe", "graph ms", "spread",
+                "graph/seq", "err vs seq");
+    for (size_t j = 0; j < warm_W.size(); ++j) {
+        const Summary sw = summarize(chunks[warm0 + j].samples);
+        std::printf("  %-3d %-3d %-4d %9.3f %6.0f%% %9.2fx %10.1e\n", warm_W[j], wst[j].rounds,
+                    wst[j].nfe, sw.median / 1000.f, 100.f * sw.spread(), seq_g.median / sw.median,
+                    werr[j]);
+    }
     if (!csv_path.empty()) {
         std::ofstream f(csv_path);
         if (!f) {
