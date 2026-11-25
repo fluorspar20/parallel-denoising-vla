@@ -7,13 +7,20 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
 ## Status (keep this section current)
 
 - **Phase 1 (fair, profiled sequential baseline): done.** bf16 CUDA model, 5.29 ms per
-  action chunk (2.12x faster than our first version); best-case Picard ceiling 2.6–2.9x at
-  W = 5 if R = 2. Read `docs/phase1/summary.md` first, `docs/phase1/deep-dive.md` for
-  every number, kernel decision and pitfall.
+  action chunk (2.12x faster than our first version). Its "ceiling 2.6–2.9x at W = 5 if R = 2"
+  assumed an R the algorithm cannot reach (Phase 2: R ≥ 4 at W = 5). Read
+  `docs/phase1/summary.md` first, `docs/phase1/deep-dive.md` for every number, kernel
+  decision and pitfall.
 - **Phase 2 (Picard in PyTorch, measure R): main study done.** R = 5–8 at d = 10 on random
   weights and on trained pi0 (`lerobot/pi0_libero_base`, Euler job 122813): predicted speedup
-  ≤ ~1.2–1.3x, ~1.0–1.1x at usable tolerances (no-go for plain Picard). Open: previous-chunk
-  warm start. Read `docs/phase2/summary.md`. Then Phase 3 (Picard in CUDA). Plan: `PLAN.md`.
+  ≤ ~1.2–1.3x, ~1.0–1.1x at usable tolerances (no-go for plain Picard).
+  Read `docs/phase2/summary.md`.
+- **Phase 3 (Picard in CUDA): done.** `PicardSampler` matches PyTorch round by round; graph
+  mode is within ~3% of the network-only ideal. Measured on the RTX 4000 Ada (bf16): plain
+  Picard 1.28x (tol 1e-1) / 1.07x (tol 1e-2) over the 5.23 ms sequential graph; warm start
+  from the previous chunk up to 3.65x (R = 1, W = 10) when consecutive chunks are nearly
+  identical, fading to no gain beyond a few percent of change. Open: the real chunk-to-chunk
+  change on trained pi0. Read `docs/phase3/summary.md`. Plan: `PLAN.md`.
 - Open team decisions: GEMM of record (proposal: cuBLAS), main precision (proposal: bf16
   weights/inputs with fp32 accumulation).
 
@@ -28,11 +35,15 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
 | `reference/study_convergence.py` | Phase 2 sweep (tol × W × d × init) on our model → `results/phase2/<preset>/` CSVs + plots |
 | `reference/export_picard.py` | Round-by-round Picard reference trajectories as `.bin` for the Phase 3 CUDA sampler |
 | `reference/trained_pi0.py` | R on LeRobot's trained pi0 (hooks `modeling_pi0.euler_integrate`); run via `scripts/run_pi0_study.sh` |
+| `reference/study_warm_start.py` | Phase 3 warm-start study (perturbed observation, same noise) → `results/phase3/warm_start/` |
 | `cuda/common.cuh` | `CUDA_CHECK`, `Dataset`, `DeviceArray<T>`, `compare`, `GpuTimer`, `time_us` |
-| `cuda/kernels/*.cuh` | gemm (naive/tiled/cuBLAS), convert, reduce, rmsnorm, rope, attention (naive, flash, flash2, v3a, v3b), geglu, elementwise, axpy |
+| `cuda/timing.cuh` | Median-of-repeats timing for reported numbers (`sample_us`, `summarize`) |
+| `cuda/picard_ref.cuh` | Loads `export_picard.py`'s round-by-round PyTorch trajectories for tests |
+| `cuda/kernels/*.cuh` | gemm (naive/tiled/cuBLAS), convert, reduce, rmsnorm, rope, attention (naive, flash, flash2, v3a, v3b), geglu, elementwise, axpy; Phase 3: scan, converge, picard_update (fused) |
 | `cuda/model/model.cuh` | `Model`, `Workspace`, `forward(...)`, `sample_euler(...)`, `CudaGraph` |
-| `cuda/tests/test_*.cu` | One test per step: checks vs PyTorch / CPU double, then timing. `bench_*.cu` are profiler drivers |
-| `scripts/` | `run_tests.sh` (sbatch), `check_gpu.sh`, `profile_nsys.sh`, `profile_ncu.sh` + `ncu_summary.py` |
+| `cuda/model/picard.cuh` | `PicardSampler::run(m, ws, xs, {W, tol, init, max_rounds, graphs}, stream)`: eager or graph mode, copy or warm-start init |
+| `cuda/tests/test_*.cu` | One test per step: checks vs PyTorch / CPU double, then timing. `bench_*.cu` are profiler / benchmark drivers (`bench_picard`: Picard vs sequential) |
+| `scripts/` | `run_tests.sh` (sbatch), `run_picard_bench.sh` (Phase 3 tests + benchmark), `check_gpu.sh`, `profile_nsys.sh`, `profile_ncu.sh` + `ncu_summary.py` |
 | `docs/phaseN/` | Per-phase summary (for the team) and deep dive (for details) |
 
 ## The model API (for Phase 3)
@@ -44,6 +55,9 @@ forward(m, ws, x_t, temb, v_out, W, nullptr, stream);
 // x_t [W*H, A], temb = W consecutive rows of m.time_emb (one per stacked step), v_out [W*H, A]
 sample_euler(m, ws, xs, vs, stream);  // sequential baseline, xs[0] = noise
 CudaGraph g; g.capture(stream, [&]{ forward(...); }); g.launch(stream);  // fixed pointers and W
+PicardSampler ps(m.c, max_W);         // Phase 3: xs[0] = noise (Given init: xs[1..d] = guess)
+PicardOptions o{W, tol}; o.graphs = true;   // graph mode needs a non-default stream
+PicardStats st = ps.run(m, ws, xs, o, stream);  // st.rounds = R; xs[d] = action chunk
 ```
 
 Defaults are the best known configuration: fused q/k/v (`m.fuse_qkv`), attention v3b at
@@ -56,8 +70,9 @@ sequential velocities (tested), which is the Picard primitive.
 # once, on Euler (CPU-only torch is enough):
 python reference/export.py --preset small            # -> data/small/
 # GPU session:
-srun -p instruction -w euler01 --gres=gpu:rtx4000ada:1 -t 20 --pty bash
+srun -p instruction -w euler03 --gres=gpu:rtx4000ada:1 -t 20 --pty bash
 bash scripts/check_gpu.sh || exit                   # aborts on the slower SFF card
+# (2026-11-25: euler01 kept giving the SFF card; euler03 / euler04 gave the regular one)
 module load nvidia/cuda
 make && ./build/test_forward data/small
 ```
