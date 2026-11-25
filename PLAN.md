@@ -6,7 +6,10 @@ c(5) = 1.70). **Phase 2 done (the go/no-go)**: R = 5-8 at d = 10 on both random 
 usable tolerances: plain Picard is a no-go at d = 10. Warm start from the previous call's trajectory: median
 1.8-3.6x when re-planning every <= 5 frames, but only ~1.1-1.25x once the worst-case action error must stay <= 1%
 (the stopping test accepts warm guesses that barely move; stricter rules do not fix it). `docs/phase2/summary.md`.
-Next: Phase 3 (measure the real cost on the GPU).
+**Phase 3 done**: CUDA Picard sampler,
+measured on the RTX 4000 Ada (bf16): graph-mode Picard 1.28x (tol 1e-1) / 1.07x (tol 1e-2) over the 5.23 ms sequential graph,
+within ~3% of the network-only ideal; previous-chunk warm start up to 3.65x when consecutive chunks are nearly identical,
+no gain beyond a few percent of change (`docs/phase3/summary.md`). Next: measure the real chunk-to-chunk change on trained pi0.
 
 Goal (proposal): run several flow-matching denoising steps in one batched network call, fix them with a parallel prefix sum,
 repeat until converged (Picard), in our own CUDA kernels; report call cost vs W, rounds R to converge, and end-to-end speedup `d / (R*c)`.
@@ -25,7 +28,7 @@ Course deadline: **TBD (fill in)**. Phases 1 and 2 are done; Phase 3 is next.
 |---|---|---|
 | 1 - Baseline | done (`phase1`) | done |
 | 2 - Picard reference + convergence | done (`phase2`) | done |
-| 3 - Batched CUDA + Picard kernels | TBD | TBD |
+| 3 - Batched CUDA + Picard kernels | done (`phase3`) | done |
 | 4 - Precision, optimisation, cost breakdown | TBD | TBD |
 | 5 - Large model, report, demo | TBD | TBD |
 
@@ -33,7 +36,9 @@ Course deadline: **TBD (fill in)**. Phases 1 and 2 are done; Phase 3 is next.
 - **Picard round**: one batched network call over the current window of W steps, then scan, update, and convergence check.
   With window start s, `x_k^{r+1} = x_s + sum_{j=s}^{k-1} dt_j * v(x_j^r, t_j)` for k in (s, s+W].
 - **R** = total number of batched network calls until the whole trajectory has converged, **including the final round that only
-  confirms convergence**. Sequential sampling has R = d with W = 1. Lower bound: R >= max(2, ceil(d/W)).
+  confirms convergence**. Sequential sampling has R = d with W = 1. Lower bound: R >= ceil(d/W), reached only when the
+  initial guess is already converged (warm start); with copy init the acceptance rule needs more (Phase 2: R >= 4 at W = 5,
+  R >= 2 at W = 10, d = 10).
 - **Convergence test**: step k has converged when `max |x_k^{r+1} - x_k^r| / scale < tol`, with `scale` = the action range
   (or the std of x_0). The window slides to the first step that has not converged.
 - **Accuracy metric**: final action error vs the sequential sampler (max-abs and RMS over the chunk), reported for every tolerance.
@@ -66,7 +71,12 @@ Course deadline: **TBD (fill in)**. Phases 1 and 2 are done; Phase 3 is next.
 - Deliverable: R-vs-tolerance / R-vs-W / R-vs-d tables and plots, action error per tolerance; go/no-go note;
   Picard reference trajectories for CUDA validation.
 
-## Phase 3 - Batched multi-step CUDA + Picard kernels
+## Phase 3 - Batched multi-step CUDA + Picard kernels (done)
+- **Done.** Scan (serial and Hillis-Steele), convergence reductions, a fused scan + update + convergence + advance kernel,
+  and `PicardSampler` (copy or warm-start init; eager, or one CUDA Graph per window start + one 4-byte host sync per round,
+  i.e. option (b) below). Validated round by round against PyTorch; graph mode bit-identical to eager. Per-round costs measured
+  separately (launch ~65 us, sync ~10 us, update 3-12 us); graph mode is within ~3% of the network-only ideal, so options (a)
+  and (c) would gain ~1% and were not built. Results: `docs/phase3/summary.md`, details: `docs/phase3/deep-dive.md`.
 - Batching: W independent sequences per call, shared prefix K/V, per-sequence attention, RoPE position and time embedding.
 - Scan kernel (prefix sum over the step axis, starting from x_s), reduction kernel (convergence / window frontier), Picard sampler.
   The scan is small (<= 16 steps x H*A = 50*32 values) and will be launch-bound, so also build a **fused scan + update + reduction kernel**
@@ -81,10 +91,12 @@ Course deadline: **TBD (fill in)**. Phases 1 and 2 are done; Phase 3 is next.
 ## Phase 4 - Precision, optimisation, cost breakdown
 - Call cost c(W) sweep (W = 1..16) per kernel, with/without graphs, own GEMM vs cuBLAS. 
 - fp16/bf16 weights with fp32 accumulate (cuBLAS `GemmEx`, then own tensor-core GEMM if time).
-- time scan, reduction, convergence check, host sync and extra rounds separately; net speedup including all overheads.
+- time scan, reduction, convergence check, host sync and extra rounds separately; net speedup including all overheads
+  (done in Phase 3 for the small preset: `bench_picard` [3]).
 - **OpenMP CPU baseline** (proposal lists OpenMP/vectorisation as a course topic): at least the sequential sampler or the scan + reduction
   on the CPU with OpenMP, compared with the GPU version. A full CPU port of the model stays optional.
-- Optional: fused attention/norm kernels, smarter initial guess.
+- Optional: fused attention/norm kernels. Smarter initial guess: previous-chunk warm start done in Phase 3 on our model
+  (`reference/study_warm_start.py`); still to measure on trained pi0 with consecutive frames (and a time-shifted guess).
 
 ## Phase 5 - Large-model evaluation, report, demo
 - pi0-sized action expert (~300M parameters) that **matches pi0's Gemma-300M expert exactly and loads real pi0 weights**, with the prefix
