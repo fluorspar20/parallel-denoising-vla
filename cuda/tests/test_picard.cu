@@ -64,6 +64,7 @@ static bool check_vs_pytorch(Model& m, Workspace& ws, PicardSampler& ps, const D
     std::vector<std::pair<int, int>> windows;
     std::vector<float> got_err, want_err, got_x, want_x;
     bool same_windows = true, same_advance = true;
+    int filled = 0;                                // furthest state any round has produced
     auto on_round = [&](const PicardRound& rd) {
         windows.push_back({rd.s, rd.e});
         if (rd.r >= ref.R || rd.s != ref.s(rd.r) || rd.e != ref.e(rd.r)) {
@@ -74,9 +75,14 @@ static bool check_vs_pytorch(Model& m, Workspace& ws, PicardSampler& ps, const D
         same_advance &= rd.advance == want_adv;
         got_err.insert(got_err.end(), rd.err.begin(), rd.err.end());
         want_err.insert(want_err.end(), ref.err(rd.r), ref.err(rd.r) + rd.err.size());
+        // Only x_0 .. x_filled are defined: with copy-init the sampler never
+        // reads or writes states no round has reached (PyTorch fills them
+        // with the noise up front; the values never matter).
+        filled = std::max(filled, rd.e);
+        const size_t defined = size_t(filled + 1) * n;
         const std::vector<float> x = xs.download();
-        got_x.insert(got_x.end(), x.begin(), x.end());
-        want_x.insert(want_x.end(), ref.snapshot(rd.r), ref.snapshot(rd.r) + traj_n);
+        got_x.insert(got_x.end(), x.begin(), x.begin() + defined);
+        want_x.insert(want_x.end(), ref.snapshot(rd.r), ref.snapshot(rd.r) + defined);
     };
     const PicardStats st = ps.run(m, ws, xs.ptr, {ref.W, ref.tol}, stream, on_round);
 
