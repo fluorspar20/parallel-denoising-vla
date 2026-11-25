@@ -1,6 +1,6 @@
 # Phase 3 Summary — Picard in CUDA
 
-_Last updated 2026-11-25. Status: done. The CUDA Picard sampler matches PyTorch round by round,
+_Last updated 2026-11-25. Status: done on branch `phase3`, pending team review. The CUDA Picard sampler matches PyTorch round by round,
 and its graph mode is within ~3% of the network-only ideal. Plain Picard: **1.28x** at tol 1e-1,
 **1.07x** at tol 1e-2. Warm start from the previous chunk: **up to 3.65x** when consecutive chunks
 are nearly identical; how often that holds for a real robot is the open question._

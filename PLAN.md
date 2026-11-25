@@ -3,7 +3,7 @@
 Status: **Phase 1 done** (best sequential baseline 5.29 ms/chunk, bf16 + CUDA Graphs; c(W) measured for W = 1..5,
 c(5) = 1.70). **Phase 2 (the go/no-go)**: R = 5-8 at d = 10 on both random weights and trained pi0
 (`lerobot/pi0_libero_base`, 16 LIBERO frames), i.e. a predicted speedup of at most ~1.2-1.3x (tol 1e-1) and ~1.0-1.1x at
-usable tolerances: plain Picard is a no-go at d = 10 (`docs/phase2/summary.md`). **Phase 3 done**: CUDA Picard sampler,
+usable tolerances: plain Picard is a no-go at d = 10 (`docs/phase2/summary.md`). **Phase 3 done** (branch `phase3`, pending team review): CUDA Picard sampler,
 measured on the RTX 4000 Ada (bf16): graph-mode Picard 1.28x (tol 1e-1) / 1.07x (tol 1e-2) over the 5.23 ms sequential graph,
 within ~3% of the network-only ideal; previous-chunk warm start up to 3.65x when consecutive chunks are nearly identical,
 no gain beyond a few percent of change (`docs/phase3/summary.md`). Next: measure the real chunk-to-chunk change on trained pi0.
@@ -25,7 +25,7 @@ Course deadline: **TBD (fill in)**. Phase 2 has priority now; Phase 3 CUDA work 
 |---|---|---|
 | 1 - Baseline | done (`phase1`) | done |
 | 2 - Picard reference + convergence | TBD | TBD |
-| 3 - Batched CUDA + Picard kernels | done (`phase3`) | done |
+| 3 - Batched CUDA + Picard kernels | done (`phase3`, pending review) | done |
 | 4 - Precision, optimisation, cost breakdown | TBD | TBD |
 | 5 - Large model, report, demo | TBD | TBD |
 
@@ -63,7 +63,7 @@ Course deadline: **TBD (fill in)**. Phase 2 has priority now; Phase 3 CUDA work 
 - Deliverable: R-vs-tolerance / R-vs-W / R-vs-d tables and plots, action error per tolerance; go/no-go note;
   Picard reference trajectories for CUDA validation.
 
-## Phase 3 - Batched multi-step CUDA + Picard kernels (done)
+## Phase 3 - Batched multi-step CUDA + Picard kernels (done, pending team review)
 - **Done.** Scan (serial and Hillis-Steele), convergence reductions, a fused scan + update + convergence + advance kernel,
   and `PicardSampler` (copy or warm-start init; eager, or one CUDA Graph per window start + one 4-byte host sync per round,
   i.e. option (b) below). Validated round by round against PyTorch; graph mode bit-identical to eager. Per-round costs measured
