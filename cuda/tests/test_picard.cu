@@ -11,6 +11,9 @@
 //   [5] max_rounds stops early and reports converged = false
 //   [6] bf16 (the fast path): R per W and the action chunk vs PyTorch
 //       sequential (tol 5e-2, the bf16 model tolerance)
+//   [7] graph mode (PicardOptions::graphs) vs eager: same rounds, windows and
+//       advances, bit-identical trajectory, in fp32 and bf16, copy and warm
+//       start; graphs are reused across runs and recaptured when tol changes
 //
 // Usage: ./build/test_picard [data_dir]      (default data/small)
 
@@ -194,6 +197,52 @@ int main(int argc, char** argv) {
         }
     }
     m.prec = Precision::FP32;
+
+    std::printf("\n[7] graph mode vs eager: same windows, bit-identical xs (tol 0)\n");
+    {
+        // One run in each mode from the same start; returns false on any difference.
+        auto same_as_eager = [&](PicardOptions o, const std::vector<float>& start,
+                                 const std::string& label) {
+            std::vector<std::pair<int, int>> win_e, win_g;
+            DeviceBuffer xe(start), xg(start);
+            o.graphs = false;
+            const PicardStats se = ps.run(m, ws, xe.ptr, o, stream,
+                                          [&](const PicardRound& r) { win_e.push_back({r.s, r.e}); });
+            o.graphs = true;
+            const PicardStats sg = ps.run(m, ws, xg.ptr, o, stream,
+                                          [&](const PicardRound& r) { win_g.push_back({r.s, r.e}); });
+            bool ok = check(label + " rounds", win_e == win_g && se.rounds == sg.rounds &&
+                                                   se.nfe == sg.nfe,
+                            windows_text(win_g));
+            ok &= compare(label + " xs", xg.download().data(), xe.download().data(), traj_n,
+                          0.0).ok;
+            return ok;
+        };
+        std::vector<float> start(traj_n, 0.f);      // copy-init: only x_0 is read
+        std::copy(noise.data.begin(), noise.data.end(), start.begin());
+        for (Precision p : {Precision::FP32, Precision::BF16}) {
+            m.prec = p;
+            for (float tol : {1e-1f, 1e-2f})
+                for (int W : {1, 2, 5, d}) {
+                    char tag[48];
+                    std::snprintf(tag, sizeof(tag), "%s tol=%.0e W=%d", precision_name(p), tol, W);
+                    ok &= same_as_eager({W, tol}, start, tag);
+                }
+            ok &= same_as_eager({5, 1e-2f, PicardInit::Given}, seq_h,
+                                std::string(precision_name(p)) + " warm W=5");
+        }
+        m.prec = Precision::FP32;
+
+        // Reuse: a second graph run with the same settings replays the cached
+        // graphs and must give the same result as the first.
+        DeviceBuffer x1(start), x2(start);
+        PicardOptions o{5, 1e-2f};
+        o.graphs = true;
+        ps.run(m, ws, x1.ptr, o, stream);
+        ps.run(m, ws, x2.ptr, o, stream);
+        ok &= compare("graphs reused, 2nd run", x2.download().data(), x1.download().data(),
+                      traj_n, 0.0).ok;
+    }
 
     CUDA_CHECK(cudaStreamDestroy(stream));
     std::printf("\n%s\n", ok ? "ALL PASS" : "SOME FAILED");
