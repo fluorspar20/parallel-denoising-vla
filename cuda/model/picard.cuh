@@ -73,8 +73,8 @@ class PicardSampler {
 public:
     // Buffers for windows of up to max_W states (all allocated here, none per run).
     PicardSampler(const ModelConfig& c, int max_W)
-        : c_(c), max_W_(max_W), n_(c.H * c.A), v_(size_t(max_W) * c.H * c.A), err_(max_W),
-          scale_(1), advance_(1) {}
+        : c_(c), max_W_(max_W), n_(c.H * c.A), d_v_(size_t(max_W) * c.H * c.A), d_err_(max_W),
+          d_scale_(1), d_advance_(1) {}
 
     // xs: [d+1, H, A] on the device, xs[0] = noise. Runs on `stream`.
     // Returns after the last round (the CPU waits for every round's advance).
@@ -88,7 +88,7 @@ public:
         }
         const float dt = -1.f / float(d);
         const int max_rounds = o.max_rounds > 0 ? o.max_rounds : d;
-        vector_std(xs, n_, scale_.ptr, stream);               // scale = std(x_0), as in torch
+        vector_std(xs, n_, d_scale_.ptr, stream);               // scale = std(x_0), as in torch
 
         PicardStats st;
         int s = 0, filled = 0;                                // x_0..x_filled produced
@@ -105,18 +105,18 @@ public:
                 broadcast_row(xs + size_t(filled) * n_, xs + size_t(filled + 1) * n_, e - filled,
                               n_, stream);
             // 2. one stacked network call on x_s .. x_{e-1} at steps s .. e-1
-            forward(m, ws, x_s, m.time_emb.ptr + size_t(s) * c_.D, v_.ptr, w, nullptr, stream);
+            forward(m, ws, x_s, m.time_emb.ptr + size_t(s) * c_.D, d_v_.ptr, w, nullptr, stream);
             // 3-5. x_{s+1..e} <- x_s + dt * cumsum(v), err_k, advance
-            picard_update(x_s, v_.ptr, dt, w, n_, scale_.ptr, o.tol, err_.ptr, advance_.ptr,
+            picard_update(x_s, d_v_.ptr, dt, w, n_, d_scale_.ptr, o.tol, d_err_.ptr, d_advance_.ptr,
                           stream);
-            CUDA_CHECK(cudaMemcpyAsync(host_advance_.ptr, advance_.ptr, sizeof(int),
+            CUDA_CHECK(cudaMemcpyAsync(host_advance_.ptr, d_advance_.ptr, sizeof(int),
                                        cudaMemcpyDeviceToHost, stream));
             CUDA_CHECK(cudaStreamSynchronize(stream));
             const int adv = *host_advance_.ptr;
 
             if (on_round) {
                 PicardRound info{st.rounds, s, e, adv, std::vector<float>(w)};
-                CUDA_CHECK(cudaMemcpy(info.err.data(), err_.ptr, w * sizeof(float),
+                CUDA_CHECK(cudaMemcpy(info.err.data(), d_err_.ptr, w * sizeof(float),
                                       cudaMemcpyDeviceToHost));
                 on_round(info);
             }
@@ -131,7 +131,7 @@ public:
 private:
     ModelConfig c_;
     int max_W_, n_;
-    DeviceBuffer v_, err_, scale_;   // velocities [max_W, H, A], err_k [max_W], std(x_0)
-    DeviceArray<int> advance_;
+    DeviceBuffer d_v_, d_err_, d_scale_;   // velocities [max_W, H, A], err_k [max_W], std(x_0)
+    DeviceArray<int> d_advance_;
     PinnedInt host_advance_;
 };
