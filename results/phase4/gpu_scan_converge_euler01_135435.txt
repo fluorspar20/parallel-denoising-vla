@@ -1,0 +1,121 @@
+===== build/test_converge data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] vector_std vs CPU double (tol 1e-6)
+  std(noise)               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  std n=2                  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  std n=33                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  std n=1601               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  std n=5000               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[2] step_max_change vs PyTorch Picard, every round (tol 1e-5)
+  W=2, 8 rounds            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5, 6 rounds            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10, 6 rounds           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[3] vs CPU double on awkward shapes (tol 1e-6), and NaN handling
+  W=1 n=1                  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=33                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1601               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=3 n=1                  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=3 n=33                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=3 n=1601               max_abs=9.537e-07  max_rel=1.142e-07  PASS
+  W=16 n=1                 max_abs=2.384e-07  max_rel=7.391e-08  PASS
+  W=16 n=33                max_abs=4.768e-07  max_rel=8.415e-08  PASS
+  W=16 n=1601              max_abs=9.537e-07  max_rel=1.068e-07  PASS
+  NaN in step 1            err = [0, inf, 0]  PASS
+
+[4] timing at n = 1600 (average of 200 launches)
+  vector_std:                    2.31 us
+  step_max_change W=1            2.57 us
+  step_max_change W=2            2.56 us
+  step_max_change W=5            2.60 us
+  step_max_change W=10           2.60 us
+  step_max_change W=16           2.61 us
+
+ALL PASS
+===== build/test_scan data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] rebuild PyTorch's sequential trajectory from its velocities (tol 1e-5)
+  serial x1..x10           max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  hillis-steele x1..x10    max_abs=7.153e-07  max_rel=1.822e-07  PASS
+  serial x4..x8            max_abs=4.768e-07  max_rel=1.267e-07  PASS
+  hillis-steele x4..x8     max_abs=4.768e-07  max_rel=1.267e-07  PASS
+
+[2] vs CPU double on awkward shapes (tol 1e-5)
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  hillis-steele W=1 n=1    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=1 n=33          max_abs=2.980e-08  max_rel=8.915e-09  PASS
+  hillis-steele W=1 n=33   max_abs=2.980e-08  max_rel=8.915e-09  PASS
+  serial W=1 n=1600        max_abs=2.384e-07  max_rel=7.291e-08  PASS
+  hillis-steele W=1 n=1600 max_abs=2.384e-07  max_rel=7.291e-08  PASS
+  serial W=1 n=1601        max_abs=1.192e-07  max_rel=3.715e-08  PASS
+  hillis-steele W=1 n=1601 max_abs=1.192e-07  max_rel=3.715e-08  PASS
+  serial W=2 n=1           max_abs=7.451e-09  max_rel=3.561e-08  PASS
+  hillis-steele W=2 n=1    max_abs=7.451e-09  max_rel=3.561e-08  PASS
+  serial W=2 n=33          max_abs=5.960e-08  max_rel=2.507e-08  PASS
+  hillis-steele W=2 n=33   max_abs=5.960e-08  max_rel=2.507e-08  PASS
+  serial W=2 n=1600        max_abs=2.384e-07  max_rel=5.671e-08  PASS
+  hillis-steele W=2 n=1600 max_abs=2.384e-07  max_rel=5.671e-08  PASS
+  serial W=2 n=1601        max_abs=2.384e-07  max_rel=6.590e-08  PASS
+  hillis-steele W=2 n=1601 max_abs=2.384e-07  max_rel=6.590e-08  PASS
+  serial W=3 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  hillis-steele W=3 n=1    max_abs=7.451e-09  max_rel=2.395e-08  PASS
+  serial W=3 n=33          max_abs=1.192e-07  max_rel=5.874e-08  PASS
+  hillis-steele W=3 n=33   max_abs=1.192e-07  max_rel=5.874e-08  PASS
+  serial W=3 n=1600        max_abs=2.384e-07  max_rel=6.846e-08  PASS
+  hillis-steele W=3 n=1600 max_abs=2.384e-07  max_rel=6.846e-08  PASS
+  serial W=3 n=1601        max_abs=2.384e-07  max_rel=6.505e-08  PASS
+  hillis-steele W=3 n=1601 max_abs=2.384e-07  max_rel=6.505e-08  PASS
+  serial W=5 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  hillis-steele W=5 n=1    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=5 n=33          max_abs=1.192e-07  max_rel=5.292e-08  PASS
+  hillis-steele W=5 n=33   max_abs=5.960e-08  max_rel=2.646e-08  PASS
+  serial W=5 n=1600        max_abs=2.384e-07  max_rel=5.692e-08  PASS
+  hillis-steele W=5 n=1600 max_abs=2.384e-07  max_rel=5.692e-08  PASS
+  serial W=5 n=1601        max_abs=2.384e-07  max_rel=6.182e-08  PASS
+  hillis-steele W=5 n=1601 max_abs=2.384e-07  max_rel=6.182e-08  PASS
+  serial W=10 n=1          max_abs=1.192e-07  max_rel=7.309e-08  PASS
+  hillis-steele W=10 n=1   max_abs=1.192e-07  max_rel=7.309e-08  PASS
+  serial W=10 n=33         max_abs=2.384e-07  max_rel=7.162e-08  PASS
+  hillis-steele W=10 n=33  max_abs=2.384e-07  max_rel=7.162e-08  PASS
+  serial W=10 n=1600       max_abs=2.384e-07  max_rel=5.879e-08  PASS
+  hillis-steele W=10 n=1600 max_abs=2.384e-07  max_rel=5.879e-08  PASS
+  serial W=10 n=1601       max_abs=2.384e-07  max_rel=6.159e-08  PASS
+  hillis-steele W=10 n=1601 max_abs=2.384e-07  max_rel=6.159e-08  PASS
+  serial W=16 n=1          max_abs=1.192e-07  max_rel=7.938e-08  PASS
+  hillis-steele W=16 n=1   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=16 n=33         max_abs=2.384e-07  max_rel=9.832e-08  PASS
+  hillis-steele W=16 n=33  max_abs=1.192e-07  max_rel=4.916e-08  PASS
+  serial W=16 n=1600       max_abs=2.384e-07  max_rel=6.233e-08  PASS
+  hillis-steele W=16 n=1600 max_abs=2.384e-07  max_rel=6.233e-08  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=1.167e-07  PASS
+  hillis-steele W=16 n=1601 max_abs=4.768e-07  max_rel=1.167e-07  PASS
+  serial W=32 n=1          max_abs=5.960e-08  max_rel=9.719e-08  PASS
+  hillis-steele W=32 n=1   max_abs=5.960e-08  max_rel=9.719e-08  PASS
+  serial W=32 n=33         max_abs=2.384e-07  max_rel=8.274e-08  PASS
+  hillis-steele W=32 n=33  max_abs=2.384e-07  max_rel=8.274e-08  PASS
+  serial W=32 n=1600       max_abs=4.768e-07  max_rel=1.042e-07  PASS
+  hillis-steele W=32 n=1600 max_abs=4.768e-07  max_rel=1.042e-07  PASS
+  serial W=32 n=1601       max_abs=4.768e-07  max_rel=1.255e-07  PASS
+  hillis-steele W=32 n=1601 max_abs=2.384e-07  max_rel=6.274e-08  PASS
+
+[3] timing (average of 200 launches)
+  our model, n = H*A = 1600 (tiny: launch-bound)
+  W=1   n=1600     serial    1.70 us (  11.3 GB/s)  hillis-steele    1.68 us (  11.4 GB/s)
+  W=2   n=1600     serial    1.67 us (  19.2 GB/s)  hillis-steele    1.70 us (  18.8 GB/s)
+  W=4   n=1600     serial    1.69 us (  34.0 GB/s)  hillis-steele    1.69 us (  34.0 GB/s)
+  W=5   n=1600     serial    1.71 us (  41.2 GB/s)  hillis-steele    1.74 us (  40.6 GB/s)
+  W=8   n=1600     serial    1.69 us (  64.6 GB/s)  hillis-steele    1.76 us (  61.9 GB/s)
+  W=10  n=1600     serial    1.96 us (  68.7 GB/s)  hillis-steele    1.86 us (  72.1 GB/s)
+  W=16  n=1600     serial    1.82 us ( 115.9 GB/s)  hillis-steele    2.00 us ( 105.8 GB/s)
+  large n (bandwidth-bound; for comparing the two kernels)
+  W=4   n=1048576  serial   18.06 us (2090.4 GB/s)  hillis-steele   35.23 us (1071.6 GB/s)
+  W=16  n=1048576  serial  452.30 us ( 306.0 GB/s)  hillis-steele  448.11 us ( 308.9 GB/s)
+  W=32  n=1048576  serial  883.47 us ( 308.6 GB/s)  hillis-steele 1182.06 us ( 230.6 GB/s)
+
+ALL PASS
+GPU: NVIDIA RTX 4000 Ada Generation  (node euler01)

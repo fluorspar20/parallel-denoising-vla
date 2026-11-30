@@ -1,0 +1,863 @@
+node: euler01.engr.wisc.edu
+Model name:                              AMD EPYC 9254 24-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      24
+Socket(s):                               2
+L3 cache:                                256 MiB (8 instances)
+NUMA node(s):                            2
+g++ (GCC) 14.3.1 20251022 (Red Hat 14.3.1-4)
+g++ -O3 -std=c++17 -march=native -Icuda -Icpu -fopenmp cpu/test_picard_cpu.cpp -o build/cpu/test_picard_cpu 
+g++ -O3 -std=c++17 -march=native -Icuda -Icpu -DPICARD_NO_SIMD -fno-tree-vectorize -fno-tree-slp-vectorize -fopenmp cpu/test_picard_cpu.cpp -o build/cpu/test_picard_cpu_novec 
+g++ -O3 -std=c++17 -march=native -Icuda -Icpu -fopenmp -fopt-info-vec-all -c cpu/test_picard_cpu.cpp -o build/cpu/vecreport.o \
+	2> build/cpu/vec_report.txt
+full report: build/cpu/vec_report.txt; kernel lines: build/cpu/vec_report_kernels.txt
+===== vectorisation report (kernel loops) =====
+cpu/picard_cpu.h:100:42: optimized: loop vectorized using 32 byte vectors
+cpu/picard_cpu.h:100:42: optimized: loop vectorized using 64 byte vectors
+cpu/picard_cpu.h:102:27: missed: not vectorized: complicated access pattern.
+cpu/picard_cpu.h:116:23: missed: couldn't vectorize loop
+cpu/picard_cpu.h:116:43: missed: not vectorized: no vectype for stmt: _117 = *_116;
+cpu/picard_cpu.h:116:43: missed: not vectorized: no vectype for stmt: _122 = *_121;
+cpu/picard_cpu.h:116:43: missed: not vectorized: no vectype for stmt: _167 = *_166;
+cpu/picard_cpu.h:119:23: missed: couldn't vectorize loop
+cpu/picard_cpu.h:120:31: missed: not vectorized: no vectype for stmt: _128 = *_127;
+cpu/picard_cpu.h:120:31: missed: not vectorized: no vectype for stmt: _133 = *_132;
+cpu/picard_cpu.h:120:31: missed: not vectorized: no vectype for stmt: _178 = *_177;
+cpu/picard_cpu.h:123:35: missed: statement clobbers memory: _143 = sqrt (_142);
+cpu/picard_cpu.h:123:35: missed: statement clobbers memory: _370 = sqrt (_137);
+cpu/picard_cpu.h:123:35: missed: statement clobbers memory: _49 = sqrt (_187);
+cpu/picard_cpu.h:128:9: missed: not vectorized: number of iterations cannot be computed.
+cpu/picard_cpu.h:128:9: missed: not vectorized: vectorization is not profitable.
+cpu/picard_cpu.h:128:9: missed: splitting region at control altering definition _441 = std::__cxx11::basic_string<char>::_M_append (&D.143779, ".snapshots", 10);
+cpu/picard_cpu.h:128:9: missed: splitting region at dominance boundary bb115
+cpu/picard_cpu.h:128:9: missed: splitting region at dominance boundary bb78
+cpu/picard_cpu.h:128:9: missed: statement clobbers memory: _27 = __atomic_load_8 (_25, 0);
+cpu/picard_cpu.h:128:9: missed: statement clobbers memory: _43 = __atomic_load_8 (_41, 0);
+cpu/picard_cpu.h:128:9: note: 	{ _84, _85 }
+cpu/picard_cpu.h:128:9: note: ***** Analysis failed with vector mode V16QI
+cpu/picard_cpu.h:128:9: note: ***** Analysis failed with vector mode V16SI
+cpu/picard_cpu.h:128:9: note: ***** Analysis failed with vector mode V32QI
+cpu/picard_cpu.h:128:9: note: ***** Analysis failed with vector mode V4QI
+cpu/picard_cpu.h:128:9: note: ***** Analysis failed with vector mode V8DI
+cpu/picard_cpu.h:128:9: note: ***** Analysis failed with vector mode V8QI
+cpu/picard_cpu.h:128:9: note: ***** Analysis succeeded with vector mode V16QI
+cpu/picard_cpu.h:128:9: note: ***** Analysis succeeded with vector mode V16SI
+cpu/picard_cpu.h:128:9: note: ***** Analysis succeeded with vector mode V32QI
+cpu/picard_cpu.h:128:9: note: 	children 0x560eca09c928
+cpu/picard_cpu.h:128:9: note: 	children 0x560eca09ca28
+cpu/picard_cpu.h:128:9: note: 	children 0x560eca09cb28
+cpu/picard_cpu.h:128:9: note: 	children 0x560eca09cc28
+cpu/picard_cpu.h:128:9: note: 	children 0x560eca09cca8
+cpu/picard_cpu.h:128:9: note: 	children 0x560eca09cd28
+cpu/picard_cpu.h:128:9: note: Costing subgraph: 
+cpu/picard_cpu.h:128:9: note: Cost model analysis: 
+cpu/picard_cpu.h:128:9: note: Cost model analysis for part in loop 0:
+cpu/picard_cpu.h:128:9: note: node 0x560eca09c9a8 (max_nunits=2, refcnt=1) vector(2) sizetype
+cpu/picard_cpu.h:128:9: note: node 0x560eca09caa8 (max_nunits=2, refcnt=1) vector(2) sizetype
+cpu/picard_cpu.h:128:9: note: node 0x560eca09cb28 (max_nunits=2, refcnt=1) vector(2) sizetype
+cpu/picard_cpu.h:128:9: note: node 0x560eca09cc28 (max_nunits=2, refcnt=1) vector(2) sizetype
+cpu/picard_cpu.h:128:9: note: node 0x560eca09cca8 (max_nunits=2, refcnt=1) vector(2) sizetype
+cpu/picard_cpu.h:128:9: note: node 0x560eca09cd28 (max_nunits=2, refcnt=1) vector(2) sizetype
+cpu/picard_cpu.h:128:9: note: node (external) 0x560eca09c928 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:128:9: note: node (external) 0x560eca09ca28 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:128:9: note: node (external) 0x560eca09cb28 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:128:9: note: node (external) 0x560eca09cc28 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:128:9: note: node (external) 0x560eca09cca8 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:128:9: note: node (external) 0x560eca09cd28 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:128:9: note: op template: _181 = (sizetype) _84;
+cpu/picard_cpu.h:128:9: note: op template: _271 = (sizetype) _84;
+cpu/picard_cpu.h:128:9: note: ***** Re-trying analysis with vector mode V16QI
+cpu/picard_cpu.h:128:9: note: ***** Re-trying analysis with vector mode V32QI
+cpu/picard_cpu.h:128:9: note: ***** Re-trying analysis with vector mode V4QI
+cpu/picard_cpu.h:128:9: note: ***** Re-trying analysis with vector mode V8QI
+cpu/picard_cpu.h:128:9: note: SLPing BB part
+cpu/picard_cpu.h:128:9: note: 	stmt 0 _181 = (sizetype) _84;
+cpu/picard_cpu.h:128:9: note: 	stmt 0 _271 = (sizetype) _84;
+cpu/picard_cpu.h:128:9: note: 	stmt 1 _182 = (sizetype) _85;
+cpu/picard_cpu.h:128:9: note: 	stmt 1 _272 = (sizetype) _85;
+cpu/picard_cpu.h:128:9: note: ***** The result for vector mode V64QI would be the same
+cpu/picard_cpu.h:128:9: note: vectorized 4 loops in function.
+cpu/picard_cpu.h:133:9: missed: statement clobbers memory: __builtin_memset (&D.127280, 0, 128);
+cpu/picard_cpu.h:133:9: optimized: loop vectorized using 64 byte vectors
+cpu/picard_cpu.h:134:47: optimized: loop vectorized using 64 byte vectors
+cpu/picard_cpu.h:135:9: missed: couldn't vectorize loop
+cpu/picard_cpu.h:135:9: missed: statement clobbers memory: _32 = .ATOMIC_COMPARE_EXCHANGE (_25, _5, _30, 8, 0, 0);
+cpu/picard_cpu.h:137:20: missed: statement clobbers memory: __builtin_GOMP_barrier ();
+cpu/picard_cpu.h:140:9: missed: statement clobbers memory: __builtin_memset (&D.127269, 0, 128);
+cpu/picard_cpu.h:140:9: optimized: loop vectorized using 64 byte vectors
+cpu/picard_cpu.h:142:35: optimized: loop vectorized using 64 byte vectors
+cpu/picard_cpu.h:145:9: missed: couldn't vectorize loop
+cpu/picard_cpu.h:145:9: missed: statement clobbers memory: _48 = .ATOMIC_COMPARE_EXCHANGE (_41, _10, _46, 8, 0, 0);
+cpu/picard_cpu.h:148:35: missed: statement clobbers memory: _225 = sqrt (_213);
+cpu/picard_cpu.h:148:35: missed: statement clobbers memory: _259 = sqrt (_293);
+cpu/picard_cpu.h:148:35: missed: statement clobbers memory: _286 = sqrt (_265);
+cpu/picard_cpu.h:148:35: missed: statement clobbers memory: _34 = sqrt (_241);
+cpu/picard_cpu.h:148:35: missed: statement clobbers memory: _383 = sqrt (_382);
+cpu/picard_cpu.h:157:23: missed: couldn't vectorize loop
+cpu/picard_cpu.h:157:23: missed: not vectorized: loop nest containing two or more consecutive inner loops cannot be vectorized
+cpu/picard_cpu.h:157:23: missed: splitting region at control altering definition _1508 = operator new (56);
+cpu/picard_cpu.h:157:23: missed: splitting region at control altering definition _408 = operator new (56);
+cpu/picard_cpu.h:157:23: missed: splitting region at control altering definition _71 = thread_counts ();
+cpu/picard_cpu.h:157:23: missed: splitting region at control altering definition _898 = operator new (_897);
+cpu/picard_cpu.h:157:23: missed: splitting region at dominance boundary bb115
+cpu/picard_cpu.h:157:23: missed: splitting region at dominance boundary bb158
+cpu/picard_cpu.h:157:23: missed: splitting region at dominance boundary bb500
+cpu/picard_cpu.h:157:23: missed: splitting region at dominance boundary bb72
+cpu/picard_cpu.h:157:23: missed: splitting region at loop 48 exit at bb723
+cpu/picard_cpu.h:157:23: note: ***** Analysis failed with vector mode V16SF
+cpu/picard_cpu.h:157:23: note: ***** Analysis failed with vector mode VOID
+cpu/picard_cpu.h:157:23: note: ***** Skipping vector mode V64QI, which would repeat the analysis for V16SF
+cpu/picard_cpu.h:161:27: missed: couldn't vectorize loop
+cpu/picard_cpu.h:161:27: missed: splitting region at dominance boundary bb121
+cpu/picard_cpu.h:161:27: missed: splitting region at dominance boundary bb163
+cpu/picard_cpu.h:161:27: missed: splitting region at dominance boundary bb506
+cpu/picard_cpu.h:161:27: missed: splitting region at loop 9 exit at bb551
+cpu/picard_cpu.h:161:27: note: ***** Analysis failed with vector mode V16SF
+cpu/picard_cpu.h:161:27: note: ***** Analysis failed with vector mode V8DI
+cpu/picard_cpu.h:161:27: note: ***** Analysis failed with vector mode VOID
+cpu/picard_cpu.h:161:27: note: ***** Skipping vector mode V64QI, which would repeat the analysis for V16SF
+cpu/picard_cpu.h:161:27: note: ***** Skipping vector mode V64QI, which would repeat the analysis for V8DI
+cpu/picard_cpu.h:161:72: missed: not vectorized: complicated access pattern.
+cpu/picard_cpu.h:162:20: missed: splitting region at loop 14 exit at bb309
+cpu/picard_cpu.h:162:20: missed: splitting region at loop 49 exit at bb724
+cpu/picard_cpu.h:162:20: missed: splitting region at loop 52 exit at bb515
+cpu/picard_cpu.h:162:20: note: ***** Analysis failed with vector mode VOID
+cpu/picard_cpu.h:191:21: missed: not vectorized: statement can throw an exception: fprintf (stderr.234_1606, "step_max_change_omp: W=%d outside 1..%d\n", W_2107, 64);
+cpu/picard_cpu.h:191:21: missed: not vectorized: statement can throw an exception: fprintf (stderr.234_506, "step_max_change_omp: W=%d outside 1..%d\n", W_869(D), 64);
+cpu/picard_cpu.h:191:21: missed: not vectorized: statement can throw an exception: fprintf (stderr.234_568, "step_max_change_omp: W=%d outside 1..%d\n", W_37(D), 64);
+cpu/picard_cpu.h:191:21: missed: not vectorized: statement can throw an exception: fprintf (stderr.234_776, "step_max_change_omp: W=%d outside 1..%d\n", w_1741, 64);
+cpu/picard_cpu.h:191:21: missed: splitting region at dominance boundary bb142
+cpu/picard_cpu.h:191:21: missed: splitting region at dominance boundary bb167
+cpu/picard_cpu.h:191:21: missed: splitting region at dominance boundary bb571
+cpu/picard_cpu.h:191:21: note: ***** Analysis failed with vector mode V8DI
+cpu/picard_cpu.h:191:21: note: ***** Skipping vector mode V64QI, which would repeat the analysis for V8DI
+cpu/picard_cpu.h:192:18: missed: splitting region at dominance boundary bb123
+cpu/picard_cpu.h:192:18: missed: splitting region at dominance boundary bb128
+cpu/picard_cpu.h:192:18: missed: splitting region at dominance boundary bb152
+cpu/picard_cpu.h:192:18: missed: splitting region at dominance boundary bb40
+cpu/picard_cpu.h:192:18: missed: splitting region at dominance boundary bb574
+cpu/picard_cpu.h:192:18: missed: statement clobbers memory: exit (1);
+cpu/picard_cpu.h:192:18: note: ***** Analysis failed with vector mode V8DI
+cpu/picard_cpu.h:192:18: note: ***** Analysis failed with vector mode VOID
+cpu/picard_cpu.h:192:18: note: ***** Skipping vector mode V64QI, which would repeat the analysis for V8DI
+cpu/picard_cpu.h:195:38: missed: statement clobbers memory: m.241_26 = __builtin_alloca_with_align (_24, 32);
+cpu/picard_cpu.h:195:38: optimized: loop vectorized using 32 byte vectors
+cpu/picard_cpu.h:195:38: optimized: loop vectorized using 64 byte vectors
+cpu/picard_cpu.h:195:9: missed: splitting region at control altering definition _1434 = thread_counts ();
+cpu/picard_cpu.h:195:9: missed: splitting region at control altering definition _334 = thread_counts ();
+cpu/picard_cpu.h:195:9: missed: splitting region at dominance boundary bb102
+cpu/picard_cpu.h:195:9: missed: splitting region at dominance boundary bb110
+cpu/picard_cpu.h:195:9: missed: splitting region at dominance boundary bb112
+cpu/picard_cpu.h:195:9: missed: splitting region at dominance boundary bb166
+cpu/picard_cpu.h:195:9: missed: splitting region at dominance boundary bb541
+cpu/picard_cpu.h:195:9: missed: statement clobbers memory: __builtin_GOMP_atomic_end ();
+cpu/picard_cpu.h:195:9: missed: statement clobbers memory: __builtin_GOMP_atomic_start ();
+cpu/picard_cpu.h:195:9: note: 	{ 3, 1601 }
+cpu/picard_cpu.h:195:9: note: 	{ _633, _651 }
+cpu/picard_cpu.h:195:9: note: add new stmt: MEM <vector(2) int> [(int *)&.omp_data_o.247 + 32B] = _1401;
+cpu/picard_cpu.h:195:9: note: add new stmt: MEM <vector(2) int> [(int *)&.omp_data_o.247 + 32B] = { 3, 1601 };
+cpu/picard_cpu.h:195:9: note: add new stmt: MEM <vector(2) int> [(int *)&.omp_data_o.247 + 32B] = _585;
+cpu/picard_cpu.h:195:9: note: add new stmt: MEM <vector(2) int> [(int *)&.omp_data_o.247 + 32B] = _911;
+cpu/picard_cpu.h:195:9: note: add new stmt: MEM <vector(2) int> [(int *)&.omp_data_o.247 + 32B] = _92;
+cpu/picard_cpu.h:195:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.247] = _1022;
+cpu/picard_cpu.h:195:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.247] = _1453;
+cpu/picard_cpu.h:195:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.247] = _230;
+cpu/picard_cpu.h:195:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.247] = _364;
+cpu/picard_cpu.h:195:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.247] = _512;
+cpu/picard_cpu.h:195:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.247] = _63;
+cpu/picard_cpu.h:195:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.247] = _894;
+cpu/picard_cpu.h:195:9: note: ***** Analysis failed with vector mode V16QI
+cpu/picard_cpu.h:195:9: note: ***** Analysis failed with vector mode V32QI
+cpu/picard_cpu.h:195:9: note: ***** Analysis failed with vector mode V4QI
+cpu/picard_cpu.h:195:9: note: ***** Analysis failed with vector mode V8DI
+cpu/picard_cpu.h:195:9: note: ***** Analysis failed with vector mode V8QI
+cpu/picard_cpu.h:195:9: note: ***** Analysis failed with vector mode VOID
+cpu/picard_cpu.h:195:9: note: ***** Analysis succeeded with vector mode V16SI
+cpu/picard_cpu.h:195:9: note: ***** Analysis succeeded with vector mode V8DF
+cpu/picard_cpu.h:195:9: note: ***** Analysis succeeded with vector mode V8DI
+cpu/picard_cpu.h:195:9: note: Basic block will be vectorized using SLP
+cpu/picard_cpu.h:195:9: note: 	children 0x560eca1e4d98
+cpu/picard_cpu.h:195:9: note: 	children 0x560eca1e5098
+cpu/picard_cpu.h:195:9: note: 	children 0x560eca22e188
+cpu/picard_cpu.h:195:9: note: 	children 0x560eca22e288
+cpu/picard_cpu.h:195:9: note: 	children 0x560eca450f08
+cpu/picard_cpu.h:195:9: note: 	children 0x560eca450f88
+cpu/picard_cpu.h:195:9: note: 	children 0x560eca6055b8
+cpu/picard_cpu.h:195:9: note: 	children 0x560eca605638
+cpu/picard_cpu.h:195:9: note: 	children 0x560eca6056b8
+cpu/picard_cpu.h:195:9: note: 	children 0x560eca605838
+cpu/picard_cpu.h:195:9: note: 	children 0x560eca6058b8
+cpu/picard_cpu.h:195:9: note: 	children 0x560eca6059b8
+cpu/picard_cpu.h:195:9: note: Costing subgraph: 
+cpu/picard_cpu.h:195:9: note: Cost model analysis: 
+cpu/picard_cpu.h:195:9: note: Cost model analysis for part in loop 15:
+cpu/picard_cpu.h:195:9: note: Cost model analysis for part in loop 17:
+cpu/picard_cpu.h:195:9: note: Cost model analysis for part in loop 2:
+cpu/picard_cpu.h:195:9: note: Cost model analysis for part in loop 4:
+cpu/picard_cpu.h:195:9: note: Cost model analysis for part in loop 46:
+cpu/picard_cpu.h:195:9: note: Cost model analysis for part in loop 55:
+cpu/picard_cpu.h:195:9: note: Cost model analysis for part in loop 6:
+cpu/picard_cpu.h:195:9: note: created &.omp_data_o.247
+cpu/picard_cpu.h:195:9: note: created &.omp_data_o.247.W
+cpu/picard_cpu.h:195:9: note: create vector_type-pointer variable to type: vector(2) int  vectorizing a pointer ref: .omp_data_o.247.W
+cpu/picard_cpu.h:195:9: note: create vector_type-pointer variable to type: vector(2) long unsigned int  vectorizing a pointer ref: .omp_data_o.247.a
+cpu/picard_cpu.h:195:9: note: 	{ iftmp.135_2599, iftmp.135_419 }
+cpu/picard_cpu.h:195:9: note: 	{ iftmp.135_355, iftmp.135_363 }
+cpu/picard_cpu.h:195:9: note: 	{ iftmp.135_430, iftmp.135_366 }
+cpu/picard_cpu.h:195:9: note: node 0x560eca1e4c98 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node 0x560eca1e5018 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node 0x560eca22e108 (max_nunits=2, refcnt=1) vector(2) int
+cpu/picard_cpu.h:195:9: note: node 0x560eca22e208 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node 0x560eca450e08 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node 0x560eca450e88 (max_nunits=2, refcnt=1) vector(2) int
+cpu/picard_cpu.h:195:9: note: node 0x560eca605538 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node 0x560eca6055b8 (max_nunits=2, refcnt=1) vector(2) int
+cpu/picard_cpu.h:195:9: note: node 0x560eca605638 (max_nunits=2, refcnt=1) vector(2) int
+cpu/picard_cpu.h:195:9: note: node 0x560eca6056b8 (max_nunits=2, refcnt=1) vector(2) int
+cpu/picard_cpu.h:195:9: note: node 0x560eca605738 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node 0x560eca6057b8 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node (constant) 0x560eca6056b8 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:195:9: note: node (external) 0x560eca1e4d98 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node (external) 0x560eca1e5098 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node (external) 0x560eca22e188 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:195:9: note: node (external) 0x560eca22e288 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node (external) 0x560eca450f08 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:195:9: note: node (external) 0x560eca450f88 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node (external) 0x560eca6055b8 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:195:9: note: node (external) 0x560eca605638 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node (external) 0x560eca605838 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: node (external) 0x560eca6058b8 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:195:9: note: node (external) 0x560eca6059b8 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:195:9: note: 	{ nw_125, iftmp.135_1003 }
+cpu/picard_cpu.h:195:9: note: op template: .omp_data_o.247.a = _633;
+cpu/picard_cpu.h:195:9: note: op template: .omp_data_o.247.a = iftmp.135_2599;
+cpu/picard_cpu.h:195:9: note: op template: .omp_data_o.247.a = iftmp.135_355;
+cpu/picard_cpu.h:195:9: note: op template: .omp_data_o.247.a = iftmp.135_430;
+cpu/picard_cpu.h:195:9: note: op template: .omp_data_o.247.a = nw_125;
+cpu/picard_cpu.h:195:9: note: op template: .omp_data_o.247.W = 3;
+cpu/picard_cpu.h:195:9: note: op template: .omp_data_o.247.W = w_119;
+cpu/picard_cpu.h:195:9: note: op template: .omp_data_o.247.W = W_143;
+cpu/picard_cpu.h:195:9: note: op template: .omp_data_o.247.W = W_37(D);
+cpu/picard_cpu.h:195:9: note: ***** Re-trying analysis with vector mode V16QI
+cpu/picard_cpu.h:195:9: note: ***** Re-trying analysis with vector mode V32QI
+cpu/picard_cpu.h:195:9: note: ***** Re-trying analysis with vector mode V4QI
+cpu/picard_cpu.h:195:9: note: ***** Re-trying analysis with vector mode V8QI
+cpu/picard_cpu.h:195:9: note: SLPing BB part
+cpu/picard_cpu.h:195:9: note: 	stmt 0 .omp_data_o.247.a = _633;
+cpu/picard_cpu.h:195:9: note: 	stmt 0 .omp_data_o.247.a = iftmp.135_2599;
+cpu/picard_cpu.h:195:9: note: 	stmt 0 .omp_data_o.247.a = iftmp.135_355;
+cpu/picard_cpu.h:195:9: note: 	stmt 0 .omp_data_o.247.a = iftmp.135_430;
+cpu/picard_cpu.h:195:9: note: 	stmt 0 .omp_data_o.247.a = nw_125;
+cpu/picard_cpu.h:195:9: note: 	stmt 0 .omp_data_o.247.W = 3;
+cpu/picard_cpu.h:195:9: note: 	stmt 0 .omp_data_o.247.W = w_119;
+cpu/picard_cpu.h:195:9: note: 	stmt 0 .omp_data_o.247.W = W_143;
+cpu/picard_cpu.h:195:9: note: 	stmt 0 .omp_data_o.247.W = W_37(D);
+cpu/picard_cpu.h:195:9: note: 	stmt 1 .omp_data_o.247.b = _651;
+cpu/picard_cpu.h:195:9: note: 	stmt 1 .omp_data_o.247.b = iftmp.135_1003;
+cpu/picard_cpu.h:195:9: note: 	stmt 1 .omp_data_o.247.b = iftmp.135_363;
+cpu/picard_cpu.h:195:9: note: 	stmt 1 .omp_data_o.247.b = iftmp.135_366;
+cpu/picard_cpu.h:195:9: note: 	stmt 1 .omp_data_o.247.b = iftmp.135_419;
+cpu/picard_cpu.h:195:9: note: 	stmt 1 .omp_data_o.247.n = 1601;
+cpu/picard_cpu.h:195:9: note: 	stmt 1 .omp_data_o.247.n = n_38(D);
+cpu/picard_cpu.h:195:9: note: 	stmt 1 .omp_data_o.247.n = n_66;
+cpu/picard_cpu.h:195:9: note: 	stmt 1 .omp_data_o.247.n = n_92;
+cpu/picard_cpu.h:195:9: note: ***** The result for vector mode V64QI would be the same
+cpu/picard_cpu.h:195:9: note: transform store. ncopies = 1
+cpu/picard_cpu.h:195:9: note: vect_is_simple_use: operand 1601, type of def: constant
+cpu/picard_cpu.h:195:9: note: vect_is_simple_use: operand (const int) _7, type of def: external
+cpu/picard_cpu.h:195:9: note: vect_is_simple_use: operand iftmp.135_1003 = PHI <_739(664), 0B(143)>, type of def: external
+cpu/picard_cpu.h:195:9: note: vect_is_simple_use: operand iftmp.135_363 = PHI <iftmp.135_362(335), 0B(16)>, type of def: external
+cpu/picard_cpu.h:195:9: note: vect_is_simple_use: operand iftmp.135_366 = PHI <0B(15), _187(16), _187(188)>, type of def: external
+cpu/picard_cpu.h:195:9: note: vect_is_simple_use: operand iftmp.135_419 = PHI <0B(437), _1287(438), _1287(738)>, type of def: external
+cpu/picard_cpu.h:195:9: note: vect_is_simple_use: operand n_38(D), type of def: external
+cpu/picard_cpu.h:195:9: note: vect_is_simple_use: operand operator new (19212), type of def: external
+cpu/picard_cpu.h:195:9: note: vect_is_simple_use: operand __ret_554 * __ret_625, type of def: external
+cpu/picard_cpu.h:195:9: note: vectorized 4 loops in function.
+cpu/picard_cpu.h:195:9: note: ------>vectorizing SLP node starting from: .omp_data_o.247.a = _633;
+cpu/picard_cpu.h:195:9: note: ------>vectorizing SLP node starting from: .omp_data_o.247.a = iftmp.135_2599;
+cpu/picard_cpu.h:195:9: note: ------>vectorizing SLP node starting from: .omp_data_o.247.a = iftmp.135_355;
+cpu/picard_cpu.h:195:9: note: ------>vectorizing SLP node starting from: .omp_data_o.247.a = iftmp.135_430;
+cpu/picard_cpu.h:195:9: note: ------>vectorizing SLP node starting from: .omp_data_o.247.a = nw_125;
+cpu/picard_cpu.h:195:9: note: ------>vectorizing SLP node starting from: .omp_data_o.247.W = 3;
+cpu/picard_cpu.h:195:9: note: ------>vectorizing SLP node starting from: .omp_data_o.247.W = w_119;
+cpu/picard_cpu.h:195:9: note: ------>vectorizing SLP node starting from: .omp_data_o.247.W = W_143;
+cpu/picard_cpu.h:195:9: note: ------>vectorizing SLP node starting from: .omp_data_o.247.W = W_37(D);
+cpu/picard_cpu.h:195:9: note: Vectorizing SLP tree:
+cpu/picard_cpu.h:195:9: note: vectorizing stmts using SLP.
+cpu/picard_cpu.h:195:9: note: 	{ w_119, n_66 }
+cpu/picard_cpu.h:195:9: note: 	{ W_143, n_92 }
+cpu/picard_cpu.h:195:9: note: 	{ W_37(D), n_38(D) }
+cpu/picard_cpu.h:195:9: optimized: basic block part vectorized using 16 byte vectors
+cpu/picard_cpu.h:195:9: optimized: basic block part vectorized using 8 byte vectors
+cpu/picard_cpu.h:195:9: optimized: loop vectorized using 32 byte vectors
+cpu/picard_cpu.h:195:9: optimized: loop vectorized using 64 byte vectors
+cpu/picard_cpu.h:199:27: missed: couldn't vectorize loop
+cpu/picard_cpu.h:199:27: missed: not vectorized: loop nest containing two or more consecutive inner loops cannot be vectorized
+cpu/picard_cpu.h:203:13: missed: statement clobbers memory: __builtin_memset (&D.127823, 0, 64);
+cpu/picard_cpu.h:203:13: optimized: loop vectorized using 32 byte vectors
+cpu/picard_cpu.h:203:13: optimized: loop vectorized using 64 byte vectors
+cpu/picard_cpu.h:205:78: optimized: loop vectorized using 64 byte vectors
+cpu/picard_cpu.h:211:23: optimized: loop vectorized using 32 byte vectors
+cpu/picard_cpu.h:211:23: optimized: loop vectorized using 64 byte vectors
+cpu/picard_cpu.h:211:40: missed: not vectorized: vectorization is not profitable.
+cpu/picard_cpu.h:211:40: missed: splitting region at dominance boundary bb200
+cpu/picard_cpu.h:211:40: note: ***** Analysis succeeded with vector mode V16SF
+cpu/picard_cpu.h:211:40: note: Basic block will be vectorized using SLP
+cpu/picard_cpu.h:211:40: note: 	children 0x560eca605838
+cpu/picard_cpu.h:211:40: note: 	children 0x560eca6058b8
+cpu/picard_cpu.h:211:40: note: Costing subgraph: 
+cpu/picard_cpu.h:211:40: note: Cost model analysis: 
+cpu/picard_cpu.h:211:40: note: Cost model analysis for part in loop 17:
+cpu/picard_cpu.h:211:40: note: node 0x560eca6057b8 (max_nunits=2, refcnt=1) vector(2) float
+cpu/picard_cpu.h:211:40: note: node 0x560eca605838 (max_nunits=2, refcnt=1) vector(2) float
+cpu/picard_cpu.h:211:40: note: node 0x560eca6058b8 (max_nunits=2, refcnt=1) vector(2) unsigned int
+cpu/picard_cpu.h:211:40: note: op template: _1667 = VIEW_CONVERT_EXPR<float>(_1672);
+cpu/picard_cpu.h:211:40: note: op template: _1672 = m[0];
+cpu/picard_cpu.h:211:40: note: op template: *err$D98102$_M_impl$D97431$_M_start_2353 = _1667;
+cpu/picard_cpu.h:211:40: note: SLPing BB part
+cpu/picard_cpu.h:211:40: note: 	stmt 0 _1667 = VIEW_CONVERT_EXPR<float>(_1672);
+cpu/picard_cpu.h:211:40: note: 	stmt 0 _1672 = m[0];
+cpu/picard_cpu.h:211:40: note: 	stmt 0 *err$D98102$_M_impl$D97431$_M_start_2353 = _1667;
+cpu/picard_cpu.h:211:40: note: 	stmt 1 _1614 = VIEW_CONVERT_EXPR<float>(_1618);
+cpu/picard_cpu.h:211:40: note: 	stmt 1 _1618 = m[1];
+cpu/picard_cpu.h:211:40: note: 	stmt 1 MEM[(float *)err$D98102$_M_impl$D97431$_M_start_2353 + 4B] = _1614;
+cpu/picard_cpu.h:211:40: note: ***** The result for vector mode V64QI would be the same
+cpu/picard_cpu.h:67:23: missed: couldn't vectorize loop
+cpu/picard_cpu.h:70:27: missed: couldn't vectorize loop
+cpu/picard_cpu.h:71:17: missed: not vectorized: unsupported use in stmt.
+cpu/picard_cpu.h:71:36: missed: splitting region at control altering definition _333 = thread_counts ();
+cpu/picard_cpu.h:71:36: missed: splitting region at control altering definition _505 = operator new (56);
+cpu/picard_cpu.h:71:36: missed: splitting region at control altering definition _971 = thread_counts ();
+cpu/picard_cpu.h:71:36: missed: splitting region at control altering definition D.106622 = compare.isra (_148, _88, want_29, _68, 1.00000000000000008180305391403130954586231382563710212708e-5); [return slot optimization]
+cpu/picard_cpu.h:71:36: missed: splitting region at dominance boundary bb73
+cpu/picard_cpu.h:71:36: missed: splitting region at dominance boundary bb86
+cpu/picard_cpu.h:71:36: note: ***** Analysis failed with vector mode V16QI
+cpu/picard_cpu.h:71:36: note: ***** Analysis failed with vector mode V16SF
+cpu/picard_cpu.h:71:36: note: ***** Analysis failed with vector mode V32QI
+cpu/picard_cpu.h:71:36: note: ***** Analysis failed with vector mode V4QI
+cpu/picard_cpu.h:71:36: note: ***** Analysis failed with vector mode V8DF
+cpu/picard_cpu.h:71:36: note: ***** Analysis failed with vector mode V8DI
+cpu/picard_cpu.h:71:36: note: ***** Analysis failed with vector mode V8QI
+cpu/picard_cpu.h:71:36: note: ***** Analysis failed with vector mode VOID
+cpu/picard_cpu.h:71:36: note: ***** Re-trying analysis with vector mode V16QI
+cpu/picard_cpu.h:71:36: note: ***** Re-trying analysis with vector mode V32QI
+cpu/picard_cpu.h:71:36: note: ***** Re-trying analysis with vector mode V4QI
+cpu/picard_cpu.h:71:36: note: ***** Re-trying analysis with vector mode V8QI
+cpu/picard_cpu.h:71:36: note: ***** The result for vector mode V64QI would be the same
+cpu/picard_cpu.h:71:39: missed: not vectorized: not suitable for strided load _1034 = *_1033;
+cpu/picard_cpu.h:71:39: missed: not vectorized: not suitable for strided load _1081 = *_1080;
+cpu/picard_cpu.h:71:39: missed: not vectorized: not suitable for strided load _129 = *_128;
+cpu/picard_cpu.h:71:39: missed: not vectorized: not suitable for strided load _80 = *_79;
+cpu/picard_cpu.h:85:9: missed: not vectorized: vectorization is not profitable.
+cpu/picard_cpu.h:85:9: missed: splitting region at control altering definition _343 = thread_counts ();
+cpu/picard_cpu.h:85:9: missed: splitting region at control altering definition _981 = thread_counts ();
+cpu/picard_cpu.h:85:9: missed: splitting region at control altering definition D.106624 = compare.isra (_145, _88, want_29, _68, 1.00000000000000008180305391403130954586231382563710212708e-5); [return slot optimization]
+cpu/picard_cpu.h:85:9: missed: splitting region at dominance boundary bb155
+cpu/picard_cpu.h:85:9: missed: splitting region at dominance boundary bb365
+cpu/picard_cpu.h:85:9: missed: splitting region at dominance boundary bb88
+cpu/picard_cpu.h:85:9: missed: splitting region at dominance boundary bb94
+cpu/picard_cpu.h:85:9: missed: splitting region at dominance boundary bb96
+cpu/picard_cpu.h:85:9: note: 	{ _179, iftmp.135_587 }
+cpu/picard_cpu.h:85:9: note: add new stmt: MEM <vector(2) int> [(int *)&.omp_data_o.150 + 28B] = _162;
+cpu/picard_cpu.h:85:9: note: add new stmt: MEM <vector(2) int> [(int *)&.omp_data_o.150 + 28B] = _612;
+cpu/picard_cpu.h:85:9: note: add new stmt: MEM <vector(2) int> [(int *)&.omp_data_o.150 + 28B] = _703;
+cpu/picard_cpu.h:85:9: note: add new stmt: MEM <vector(2) int> [(int *)&.omp_data_o.150 + 28B] = _934;
+cpu/picard_cpu.h:85:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.150] = _151;
+cpu/picard_cpu.h:85:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.150] = _1783;
+cpu/picard_cpu.h:85:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.150] = _185;
+cpu/picard_cpu.h:85:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.150] = _2712;
+cpu/picard_cpu.h:85:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.150] = _634;
+cpu/picard_cpu.h:85:9: note: add new stmt: MEM <vector(2) long unsigned int> [(const float * *)&.omp_data_o.150] = _691;
+cpu/picard_cpu.h:85:9: note: ***** Analysis failed with vector mode V4QI
+cpu/picard_cpu.h:85:9: note: ***** Analysis failed with vector mode V8QI
+cpu/picard_cpu.h:85:9: note: ***** Analysis failed with vector mode VOID
+cpu/picard_cpu.h:85:9: note: ***** Analysis succeeded with vector mode V16QI
+cpu/picard_cpu.h:85:9: note: ***** Analysis succeeded with vector mode V16SI
+cpu/picard_cpu.h:85:9: note: ***** Analysis succeeded with vector mode V32QI
+cpu/picard_cpu.h:85:9: note: ***** Analysis succeeded with vector mode V64QI
+cpu/picard_cpu.h:85:9: note: ***** Analysis succeeded with vector mode V8DF
+cpu/picard_cpu.h:85:9: note: ***** Analysis succeeded with vector mode V8DI
+cpu/picard_cpu.h:85:9: note: 	{ b0_65, i_154 }
+cpu/picard_cpu.h:85:9: note: 	{ b0_65, i_176 }
+cpu/picard_cpu.h:85:9: note: 	{ b0_65, i_207 }
+cpu/picard_cpu.h:85:9: note: 	{ b0_65, i_226 }
+cpu/picard_cpu.h:85:9: note: 	{ b0_65, i_245 }
+cpu/picard_cpu.h:85:9: note: 	{ b0_65, i_264 }
+cpu/picard_cpu.h:85:9: note: 	{ b0_65, i_43 }
+cpu/picard_cpu.h:85:9: note: Basic block will be vectorized using SLP
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10cb98
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10cc18
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10cf18
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10cf98
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10d098
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10d118
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10d218
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10d318
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10d398
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10d518
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10d598
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10d618
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10d718
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10d898
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10d918
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10da18
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10da98
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca10db18
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca1e4d18
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca1e4e98
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca3742a8
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca3745a8
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca3c4258
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca3c4358
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca605538
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca6056b8
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca6057b8
+cpu/picard_cpu.h:85:9: note: 	children 0x560eca605a38
+cpu/picard_cpu.h:85:9: note: Costing subgraph: 
+cpu/picard_cpu.h:85:9: note: Cost model analysis: 
+cpu/picard_cpu.h:85:9: note: Cost model analysis for part in loop 0:
+cpu/picard_cpu.h:85:9: note: Cost model analysis for part in loop 15:
+cpu/picard_cpu.h:85:9: note: Cost model analysis for part in loop 30:
+cpu/picard_cpu.h:85:9: note: Cost model analysis for part in loop 39:
+cpu/picard_cpu.h:85:9: note: Cost model analysis for part in loop 4:
+cpu/picard_cpu.h:85:9: note: Cost model analysis for part in loop 6:
+cpu/picard_cpu.h:85:9: note: created &.omp_data_o.150
+cpu/picard_cpu.h:85:9: note: created &.omp_data_o.150.W
+cpu/picard_cpu.h:85:9: note: create vector_type-pointer variable to type: vector(2) int  vectorizing a pointer ref: .omp_data_o.150.W
+cpu/picard_cpu.h:85:9: note: create vector_type-pointer variable to type: vector(2) long unsigned int  vectorizing a pointer ref: .omp_data_o.150.x_s
+cpu/picard_cpu.h:85:9: note: Excess vector cost for part in loop 1:
+cpu/picard_cpu.h:85:9: note: 	{ iftmp.135_406, iftmp.135_2715 }
+cpu/picard_cpu.h:85:9: note: 	{ iftmp.135_437, iftmp.135_40 }
+cpu/picard_cpu.h:85:9: note: node 0x560eca10ca18 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10ca98 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10cd18 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10ce18 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10ce98 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10cf18 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10d018 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10d118 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10d198 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10d218 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10d298 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10d318 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10d418 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10d498 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10d518 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10d618 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10d818 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10d918 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10da18 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca10da98 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca1e4c98 (max_nunits=2, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node 0x560eca1e4e18 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca374328 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca374528 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca3c41d8 (max_nunits=2, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node 0x560eca3c42d8 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca6055b8 (max_nunits=2, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node 0x560eca605738 (max_nunits=2, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node 0x560eca605838 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node 0x560eca6059b8 (max_nunits=2, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10cb98 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10cc18 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10cf18 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10cf98 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10d098 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10d118 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10d218 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10d318 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10d398 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10d518 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10d598 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10d618 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10d718 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10d898 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10d918 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10da18 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10da98 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca10db18 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca1e4d18 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca1e4e98 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca3742a8 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca3745a8 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca3c4258 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca3c4358 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca605538 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca6056b8 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca6057b8 (max_nunits=1, refcnt=1) vector(2) int
+cpu/picard_cpu.h:85:9: note: node (external) 0x560eca605a38 (max_nunits=1, refcnt=1) vector(2) long unsigned int
+cpu/picard_cpu.h:85:9: note: op template: _22 = (long unsigned int) b0_65;
+cpu/picard_cpu.h:85:9: note: op template: .omp_data_o.150.W = W_2427;
+cpu/picard_cpu.h:85:9: note: op template: .omp_data_o.150.W = W_30(D);
+cpu/picard_cpu.h:85:9: note: op template: .omp_data_o.150.W = W_37(D);
+cpu/picard_cpu.h:85:9: note: op template: .omp_data_o.150.x_s = _179;
+cpu/picard_cpu.h:85:9: note: op template: .omp_data_o.150.x_s = iftmp.135_406;
+cpu/picard_cpu.h:85:9: note: op template: .omp_data_o.150.x_s = iftmp.135_437;
+cpu/picard_cpu.h:85:9: note: op template: .omp_data_o.150.x_s = x_s_26;
+cpu/picard_cpu.h:85:9: note: ***** Re-trying analysis with vector mode V16QI
+cpu/picard_cpu.h:85:9: note: ***** Re-trying analysis with vector mode V32QI
+cpu/picard_cpu.h:85:9: note: ***** Re-trying analysis with vector mode V4QI
+cpu/picard_cpu.h:85:9: note: ***** Re-trying analysis with vector mode V8QI
+cpu/picard_cpu.h:85:9: note: Scalar 3 and vector 1 loop part do not match up, skipping scalar part
+cpu/picard_cpu.h:85:9: note: SLPing BB part
+cpu/picard_cpu.h:85:9: note: 	stmt 0 _22 = (long unsigned int) b0_65;
+cpu/picard_cpu.h:85:9: note: 	stmt 0 .omp_data_o.150.W = W_2427;
+cpu/picard_cpu.h:85:9: note: 	stmt 0 .omp_data_o.150.W = W_30(D);
+cpu/picard_cpu.h:85:9: note: 	stmt 0 .omp_data_o.150.W = W_37(D);
+cpu/picard_cpu.h:85:9: note: 	stmt 0 .omp_data_o.150.x_s = _179;
+cpu/picard_cpu.h:85:9: note: 	stmt 0 .omp_data_o.150.x_s = iftmp.135_406;
+cpu/picard_cpu.h:85:9: note: 	stmt 0 .omp_data_o.150.x_s = iftmp.135_437;
+cpu/picard_cpu.h:85:9: note: 	stmt 0 .omp_data_o.150.x_s = x_s_26;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 _106 = (long unsigned int) i_43;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 _133 = (long unsigned int) i_264;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 _195 = (long unsigned int) i_176;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 _211 = (long unsigned int) i_207;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 _230 = (long unsigned int) i_226;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 _249 = (long unsigned int) i_245;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 _55 = (long unsigned int) i_154;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 .omp_data_o.150.n = n_24;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 .omp_data_o.150.n = n_32(D);
+cpu/picard_cpu.h:85:9: note: 	stmt 1 .omp_data_o.150.n = n_92;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 .omp_data_o.150.v = iftmp.135_2715;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 .omp_data_o.150.v = iftmp.135_40;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 .omp_data_o.150.v = iftmp.135_587;
+cpu/picard_cpu.h:85:9: note: 	stmt 1 .omp_data_o.150.v = v_28;
+cpu/picard_cpu.h:85:9: note: ***** The result for vector mode V64QI would be the same
+cpu/picard_cpu.h:85:9: note: transform store. ncopies = 1
+cpu/picard_cpu.h:85:9: note: vect_is_simple_use: operand _48 + _9, type of def: external
+cpu/picard_cpu.h:85:9: note: vect_is_simple_use: operand (const int) _5, type of def: external
+cpu/picard_cpu.h:85:9: note: vect_is_simple_use: operand (const int) _7, type of def: external
+cpu/picard_cpu.h:85:9: note: vect_is_simple_use: operand iftmp.135_2715 = PHI <iftmp.135_1526(282), _834(283), _834(737)>, type of def: external
+cpu/picard_cpu.h:85:9: note: vect_is_simple_use: operand iftmp.135_40 = PHI <iftmp.135_43(42), iftmp.135_626(241), iftmp.135_626(39), iftmp.135_626(40)>, type of def: external
+cpu/picard_cpu.h:85:9: note: vect_is_simple_use: operand iftmp.135_587 = PHI <iftmp.135_94(19), _196(20), _196(168)>, type of def: external
+cpu/picard_cpu.h:85:9: note: vect_is_simple_use: operand n_32(D), type of def: external
+cpu/picard_cpu.h:85:9: note: vectorized 1 loops in function.
+cpu/picard_cpu.h:85:9: note: ------>vectorizing SLP node starting from: .omp_data_o.150.W = W_2427;
+cpu/picard_cpu.h:85:9: note: ------>vectorizing SLP node starting from: .omp_data_o.150.W = W_30(D);
+cpu/picard_cpu.h:85:9: note: ------>vectorizing SLP node starting from: .omp_data_o.150.W = W_37(D);
+cpu/picard_cpu.h:85:9: note: ------>vectorizing SLP node starting from: .omp_data_o.150.x_s = _179;
+cpu/picard_cpu.h:85:9: note: ------>vectorizing SLP node starting from: .omp_data_o.150.x_s = iftmp.135_406;
+cpu/picard_cpu.h:85:9: note: ------>vectorizing SLP node starting from: .omp_data_o.150.x_s = iftmp.135_437;
+cpu/picard_cpu.h:85:9: note: ------>vectorizing SLP node starting from: .omp_data_o.150.x_s = x_s_26;
+cpu/picard_cpu.h:85:9: note: Vectorizing SLP tree:
+cpu/picard_cpu.h:85:9: note: vectorizing stmts using SLP.
+cpu/picard_cpu.h:85:9: note: 	{ W_2427, n_92 }
+cpu/picard_cpu.h:85:9: note: 	{ W_30(D), n_24 }
+cpu/picard_cpu.h:85:9: note: 	{ W_37(D), n_32(D) }
+cpu/picard_cpu.h:85:9: note: 	{ x_s_26, v_28 }
+cpu/picard_cpu.h:85:9: optimized: basic block part vectorized using 16 byte vectors
+cpu/picard_cpu.h:85:9: optimized: basic block part vectorized using 8 byte vectors
+cpu/picard_cpu.h:90:30: missed: couldn't vectorize loop
+cpu/picard_cpu.h:90:30: missed: not vectorized: unsupported control flow in loop.
+cpu/picard_cpu.h:94:50: missed: statement clobbers memory: __builtin_memset (&acc, 0, _111);
+cpu/picard_cpu.h:95:31: missed: couldn't vectorize loop
+===== build/cpu/test_picard_cpu (SIMD on) data/small =====
+OpenMP CPU baseline: max threads 16, SIMD on (build: gcc 14.3.1 20251022 (Red Hat 14.3.1-4))
+data: data/small
+
+[1] scan: rebuild PyTorch's sequential trajectory from its velocities (tol 1e-5)
+  serial x1..x10           max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  omp x1..x10              max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  serial x4..x8            max_abs=4.768e-07  max_rel=1.267e-07  PASS
+  omp x4..x8               max_abs=4.768e-07  max_rel=1.267e-07  PASS
+
+[2] scan vs CPU double on awkward shapes (tol 1e-5); omp vs serial
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=33          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=1600        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=1601        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=2 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=33          max_abs=5.960e-08  max_rel=2.507e-08  PASS
+  omp W=2 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1600        max_abs=1.192e-07  max_rel=2.835e-08  PASS
+  omp W=2 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1601        max_abs=1.192e-07  max_rel=3.295e-08  PASS
+  omp W=2 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=3 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=33          max_abs=5.960e-08  max_rel=2.937e-08  PASS
+  omp W=3 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1600        max_abs=1.192e-07  max_rel=3.423e-08  PASS
+  omp W=3 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1601        max_abs=2.384e-07  max_rel=6.505e-08  PASS
+  omp W=3 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=5 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=33          max_abs=1.192e-07  max_rel=5.292e-08  PASS
+  omp W=5 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1600        max_abs=2.384e-07  max_rel=5.692e-08  PASS
+  omp W=5 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1601        max_abs=2.384e-07  max_rel=6.182e-08  PASS
+  omp W=5 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=10 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=33         max_abs=2.384e-07  max_rel=7.162e-08  PASS
+  omp W=10 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1600       max_abs=2.384e-07  max_rel=5.879e-08  PASS
+  omp W=10 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1601       max_abs=2.384e-07  max_rel=6.159e-08  PASS
+  omp W=10 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1          max_abs=1.192e-07  max_rel=7.938e-08  PASS
+  omp W=16 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=33         max_abs=2.384e-07  max_rel=9.832e-08  PASS
+  omp W=16 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1600       max_abs=2.384e-07  max_rel=6.233e-08  PASS
+  omp W=16 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=1.167e-07  PASS
+  omp W=16 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1          max_abs=5.960e-08  max_rel=9.719e-08  PASS
+  omp W=32 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=33         max_abs=2.384e-07  max_rel=8.274e-08  PASS
+  omp W=32 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1600       max_abs=4.768e-07  max_rel=1.042e-07  PASS
+  omp W=32 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1601       max_abs=3.576e-07  max_rel=9.411e-08  PASS
+  omp W=32 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+
+[3] vector_std vs CPU double (tol 1e-6)
+  serial std(noise)        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=1       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=2       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=4       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=8       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=16      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=2               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=1              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=2              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=4              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=8              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=16             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=33              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=1             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=2             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=4             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=8             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=16            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=1601            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=2           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=4           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=8           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=16          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=5000            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=2           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=4           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=8           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=16          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[4] step_max_change vs PyTorch Picard, every round (tol 1e-5)
+  serial W=2, 8 rounds     max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=2, 8 rounds        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=5, 6 rounds     max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=5, 6 rounds        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=10, 6 rounds    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=10, 6 rounds       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[5] step_max_change vs CPU double on awkward shapes (tol 1e-6), NaN handling
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1              bitwise equal to serial at every thread count  PASS
+  serial W=1 n=33          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=33             bitwise equal to serial at every thread count  PASS
+  serial W=1 n=1601        max_abs=4.768e-07  max_rel=6.940e-08  PASS
+  omp W=1 n=1601           bitwise equal to serial at every thread count  PASS
+  serial W=3 n=1           max_abs=5.960e-08  max_rel=2.934e-08  PASS
+  omp W=3 n=1              bitwise equal to serial at every thread count  PASS
+  serial W=3 n=33          max_abs=4.768e-07  max_rel=9.373e-08  PASS
+  omp W=3 n=33             bitwise equal to serial at every thread count  PASS
+  serial W=3 n=1601        max_abs=4.768e-07  max_rel=4.789e-08  PASS
+  omp W=3 n=1601           bitwise equal to serial at every thread count  PASS
+  serial W=16 n=1          max_abs=2.384e-07  max_rel=5.138e-08  PASS
+  omp W=16 n=1             bitwise equal to serial at every thread count  PASS
+  serial W=16 n=33         max_abs=4.768e-07  max_rel=7.749e-08  PASS
+  omp W=16 n=33            bitwise equal to serial at every thread count  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=5.105e-08  PASS
+  omp W=16 n=1601          bitwise equal to serial at every thread count  PASS
+  serial NaN in step 1     err = [0, inf, 0]  PASS
+  omp NaN in step 1        err = [0, inf, 0]  PASS
+
+[6] timing (median of 7 repeats)
+                                 serial   omp t=1   omp t=2   omp t=4   omp t=8  omp t=16   (us per call; GB/s at the best)
+  our model, n = H*A = 1600
+  scan W=1 n=1600                  0.97      0.52      0.79      0.80      1.94      3.08     37.0 GB/s
+  scan W=2 n=1600                  1.55      0.74      0.89      0.85      2.03      3.13     43.2 GB/s
+  scan W=4 n=1600                  2.33      0.88      1.02      0.88      2.10      3.20     65.7 GB/s
+  scan W=5 n=1600                  2.78      0.99      1.12      0.95      2.18      3.27     74.0 GB/s
+  scan W=8 n=1600                  4.15      1.61      1.49      1.68      2.46      3.93     72.9 GB/s
+  scan W=10 n=1600                 5.05      1.91      1.70      2.54      3.00      4.51     78.9 GB/s
+  scan W=16 n=1600                 7.92      3.11      2.83      4.63     12.91      8.80     74.6 GB/s
+  max_change W=1 n=1600            0.92      0.45      0.79      0.85      3.20      6.10     28.1 GB/s
+  max_change W=2 n=1600            1.81      0.57      0.85      0.87      3.14      6.08     45.1 GB/s
+  max_change W=5 n=1600            4.59      0.88      0.97      0.95      3.23      6.03     72.5 GB/s
+  max_change W=10 n=1600           8.97      1.41      1.32      1.22      3.34      6.33    105.1 GB/s
+  max_change W=16 n=1600          14.25      2.00      1.63      1.37      3.83      6.98    149.4 GB/s
+  vector_std n=1600                2.36      1.03      1.22      1.29      3.17      4.80     12.5 GB/s
+  large n (bandwidth-bound; same sizes as test_scan)
+  scan W=4 n=1048576            2220.94    708.12    378.64    193.50     91.11     81.83    461.3 GB/s
+  scan W=16 n=1048576          96373.86   7170.24   3768.63   2278.16   1263.57   1227.38    112.8 GB/s
+  scan W=32 n=1048576         222810.95  16179.49   8514.96   6666.07   3865.48   3484.49     78.2 GB/s
+  max_change W=4 n=1048576      2216.11    550.22    254.77    127.62     50.73     49.86    673.0 GB/s
+  max_change W=16 n=1048576     9537.48   2922.08   1747.32   1606.99    867.00    867.44    154.8 GB/s
+  max_change W=32 n=1048576    19758.83   6147.79   4001.04   3824.53   2423.63   2450.49    110.8 GB/s
+
+ALL PASS
+===== build/cpu/test_picard_cpu_novec (scalar) data/small =====
+OpenMP CPU baseline: max threads 16, SIMD off (scalar build) (build: gcc 14.3.1 20251022 (Red Hat 14.3.1-4))
+data: data/small
+
+[1] scan: rebuild PyTorch's sequential trajectory from its velocities (tol 1e-5)
+  serial x1..x10           max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  omp x1..x10              max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  serial x4..x8            max_abs=4.768e-07  max_rel=1.267e-07  PASS
+  omp x4..x8               max_abs=4.768e-07  max_rel=1.267e-07  PASS
+
+[2] scan vs CPU double on awkward shapes (tol 1e-5); omp vs serial
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=33          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=1600        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=1601        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=2 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=33          max_abs=5.960e-08  max_rel=2.507e-08  PASS
+  omp W=2 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1600        max_abs=1.192e-07  max_rel=2.835e-08  PASS
+  omp W=2 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1601        max_abs=1.192e-07  max_rel=3.295e-08  PASS
+  omp W=2 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=3 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=33          max_abs=5.960e-08  max_rel=2.937e-08  PASS
+  omp W=3 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1600        max_abs=1.192e-07  max_rel=3.423e-08  PASS
+  omp W=3 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1601        max_abs=2.384e-07  max_rel=6.505e-08  PASS
+  omp W=3 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=5 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=33          max_abs=1.192e-07  max_rel=5.292e-08  PASS
+  omp W=5 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1600        max_abs=2.384e-07  max_rel=5.692e-08  PASS
+  omp W=5 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1601        max_abs=2.384e-07  max_rel=6.182e-08  PASS
+  omp W=5 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=10 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=33         max_abs=2.384e-07  max_rel=7.162e-08  PASS
+  omp W=10 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1600       max_abs=2.384e-07  max_rel=5.879e-08  PASS
+  omp W=10 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1601       max_abs=2.384e-07  max_rel=6.159e-08  PASS
+  omp W=10 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1          max_abs=1.192e-07  max_rel=7.938e-08  PASS
+  omp W=16 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=33         max_abs=2.384e-07  max_rel=9.832e-08  PASS
+  omp W=16 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1600       max_abs=2.384e-07  max_rel=6.233e-08  PASS
+  omp W=16 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=1.167e-07  PASS
+  omp W=16 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1          max_abs=5.960e-08  max_rel=9.719e-08  PASS
+  omp W=32 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=33         max_abs=2.384e-07  max_rel=8.274e-08  PASS
+  omp W=32 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1600       max_abs=4.768e-07  max_rel=1.042e-07  PASS
+  omp W=32 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1601       max_abs=3.576e-07  max_rel=9.411e-08  PASS
+  omp W=32 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+
+[3] vector_std vs CPU double (tol 1e-6)
+  serial std(noise)        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=1       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=2       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=4       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=8       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=16      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=2               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=1              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=2              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=4              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=8              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=16             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=33              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=1             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=2             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=4             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=8             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=16            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=1601            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=2           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=4           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=8           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=16          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=5000            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=2           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=4           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=8           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=16          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[4] step_max_change vs PyTorch Picard, every round (tol 1e-5)
+  serial W=2, 8 rounds     max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=2, 8 rounds        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=5, 6 rounds     max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=5, 6 rounds        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=10, 6 rounds    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=10, 6 rounds       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[5] step_max_change vs CPU double on awkward shapes (tol 1e-6), NaN handling
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1              bitwise equal to serial at every thread count  PASS
+  serial W=1 n=33          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=33             bitwise equal to serial at every thread count  PASS
+  serial W=1 n=1601        max_abs=4.768e-07  max_rel=6.940e-08  PASS
+  omp W=1 n=1601           bitwise equal to serial at every thread count  PASS
+  serial W=3 n=1           max_abs=5.960e-08  max_rel=2.934e-08  PASS
+  omp W=3 n=1              bitwise equal to serial at every thread count  PASS
+  serial W=3 n=33          max_abs=4.768e-07  max_rel=9.373e-08  PASS
+  omp W=3 n=33             bitwise equal to serial at every thread count  PASS
+  serial W=3 n=1601        max_abs=4.768e-07  max_rel=4.789e-08  PASS
+  omp W=3 n=1601           bitwise equal to serial at every thread count  PASS
+  serial W=16 n=1          max_abs=2.384e-07  max_rel=5.138e-08  PASS
+  omp W=16 n=1             bitwise equal to serial at every thread count  PASS
+  serial W=16 n=33         max_abs=4.768e-07  max_rel=7.749e-08  PASS
+  omp W=16 n=33            bitwise equal to serial at every thread count  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=5.105e-08  PASS
+  omp W=16 n=1601          bitwise equal to serial at every thread count  PASS
+  serial NaN in step 1     err = [0, inf, 0]  PASS
+  omp NaN in step 1        err = [0, inf, 0]  PASS
+
+[6] timing (median of 7 repeats)
+                                 serial   omp t=1   omp t=2   omp t=4   omp t=8  omp t=16   (us per call; GB/s at the best)
+  our model, n = H*A = 1600
+  scan W=1 n=1600                  1.08      1.22      1.10      0.98      2.12      3.24     19.6 GB/s
+  scan W=2 n=1600                  1.59      2.04      1.59      1.27      2.30      3.78     25.2 GB/s
+  scan W=4 n=1600                  2.45      3.64      2.83      1.64      2.65      4.22     35.2 GB/s
+  scan W=5 n=1600                  2.92      4.42      3.86      1.98      2.90      5.03     35.5 GB/s
+  scan W=8 n=1600                  4.30      6.79      6.90      5.68      3.73      8.85     29.2 GB/s
+  scan W=10 n=1600                 5.22      8.36      8.41      7.18     11.21      9.96     25.7 GB/s
+  scan W=16 n=1600                 8.04     13.19     13.06     11.05     29.16     18.57     26.3 GB/s
+  max_change W=1 n=1600            0.96      1.40      1.29      1.09      3.25      5.87     13.4 GB/s
+  max_change W=2 n=1600            1.89      2.43      1.79      1.33      3.44      6.06     19.3 GB/s
+  max_change W=5 n=1600            4.71      5.49      3.32      2.12      3.80      6.49     30.2 GB/s
+  max_change W=10 n=1600           8.99     10.42      5.79      3.40      4.53      7.53     37.6 GB/s
+  max_change W=16 n=1600          14.96     16.37      8.87      4.92      5.36      8.83     41.6 GB/s
+  vector_std n=1600                2.37      3.09      2.22      1.75      3.13      4.69      7.3 GB/s
+  large n (bandwidth-bound; same sizes as test_scan)
+  scan W=4 n=1048576            2163.95   2244.04   1141.40    582.31    305.65    296.85    127.2 GB/s
+  scan W=16 n=1048576          91838.94  13705.74   6976.63   3606.51   1879.93   2113.07     73.6 GB/s
+  scan W=32 n=1048576         209811.48  32277.09  16796.77   8674.80   4534.21   4330.19     63.0 GB/s
+  max_change W=4 n=1048576      2350.76   2546.70   1276.44    677.14    344.67    337.09     99.5 GB/s
+  max_change W=16 n=1048576     9702.66  12947.76   6528.65   3308.55   1619.21   1483.48     90.5 GB/s
+  max_change W=32 n=1048576    20061.01  32760.10  16518.42   8579.43   4691.45   3916.11     68.5 GB/s
+
+ALL PASS

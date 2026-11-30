@@ -1,7 +1,7 @@
 # OpenMP CPU baseline: implementation plan
 
-_Draft 2026-11-20. Owner: Lekha. Status: implemented and validated locally (steps 2-5); Euler timing run
-pending (step 6). Branch: `openmp` (= `phase3` + `phase2`)._
+_Draft 2026-11-20, updated 2026-11-30. Owner: Lekha. Status: done; results in [summary.md](summary.md)
+and [deep-dive.md](deep-dive.md). Branch: `openmp` (= `phase3` + `phase2`)._
 
 ## Scope (from `PLAN.md`, Phase 4)
 
