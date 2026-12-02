@@ -99,6 +99,10 @@ public:
         return t;
     }
 
+    // True if the manifest lists `name` (optional tensors, e.g. Picard references).
+    bool has(const std::string& name) const { return shapes_.count(name) > 0; }
+    const std::string& dir() const { return dir_; }
+
     int config_int(const std::string& key) const { return std::stoi(config(key)); }
     float config_float(const std::string& key) const { return std::stof(config(key)); }
 
