@@ -23,6 +23,11 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
   3.65x measured at R = 1 (W = 10), confirming Phase 2's predicted timing, but its safe speedup
   stays ~1.1–1.25x (Phase 2 Result 4). The CUDA sampler implements the default stopping rule
   only (no `confirm` / `err_dims`). Read `docs/phase3/summary.md`. Plan: `PLAN.md`.
+- **Phase 4, OpenMP CPU baseline (branch `phase4`): done.** Scan + reduction on the CPU (`cpu/`),
+  same interface as the GPU kernels, all checks pass on Euler (jobs 135434/135435, `euler01`). At
+  our size (n = 1600) one AVX-512 core (0.5–3 µs) keeps up with one GPU launch (1.7–2.6 µs) and
+  threads do not help; at n = 2^20 the GPU is 3–4.5x faster, OpenMP scales 2.5–11x on 16 cores
+  (memory-bound work stops at ~8), SIMD gives 2–8x per core. Read `docs/phase4/summary.md`.
 - Open team decisions: GEMM of record (proposal: cuBLAS), main precision (proposal: bf16
   weights/inputs with fp32 accumulation).
 
@@ -39,14 +44,16 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
 | `reference/trained_pi0.py` | R on LeRobot's trained pi0 (hooks `modeling_pi0.euler_integrate`; `Pi0` class shared with warmstart); run via `scripts/run_pi0_study.sh` |
 | `reference/warmstart.py` | Warm start: Picard at frame i + gap from the call at frame i (4 initial guesses); `--backend small` locally, `scripts/run_pi0_warmstart.sh` on Euler |
 | `reference/study_warm_start.py` | Phase 3 warm-start study (perturbed observation, same noise) → `results/phase3/warm_start/` |
-| `cuda/common.cuh` | `CUDA_CHECK`, `Dataset`, `DeviceArray<T>`, `compare`, `GpuTimer`, `time_us` |
+| `cuda/common.cuh` | `CUDA_CHECK`, `DeviceArray<T>`, `GpuTimer`, `time_us`; includes `host_data.h` |
+| `cuda/host_data.h` | `Dataset`, `HostTensor`, `compare`: no CUDA includes, shared with the CPU code |
 | `cuda/timing.cuh` | Median-of-repeats timing for reported numbers (`sample_us`, `summarize`) |
 | `cuda/picard_ref.cuh` | Loads `export_picard.py`'s round-by-round PyTorch trajectories for tests |
 | `cuda/kernels/*.cuh` | gemm (naive/tiled/cuBLAS), convert, reduce, rmsnorm, rope, attention (naive, flash, flash2, v3a, v3b), geglu, elementwise, axpy; Phase 3: scan, converge, picard_update (fused) |
 | `cuda/model/model.cuh` | `Model`, `Workspace`, `forward(...)`, `sample_euler(...)`, `CudaGraph` |
 | `cuda/model/picard.cuh` | `PicardSampler::run(m, ws, xs, {W, tol, init, max_rounds, graphs}, stream)`: eager or graph mode, copy or warm-start init |
 | `cuda/tests/test_*.cu` | One test per step: checks vs PyTorch / CPU double, then timing. `bench_*.cu` are profiler / benchmark drivers (`bench_picard`: Picard vs sequential) |
-| `scripts/` | `run_tests.sh` (sbatch), `run_picard_bench.sh` (Phase 3 tests + benchmark), `check_gpu.sh`, `profile_nsys.sh`, `profile_ncu.sh` + `ncu_summary.py` |
+| `cpu/picard_cpu.h`, `cpu/test_picard_cpu.cpp` | OpenMP CPU baseline: scan + reduction (serial and OpenMP + SIMD), checks and timing; `make cpu`, `scripts/run_cpu.sh` |
+| `scripts/` | `run_tests.sh` (sbatch), `run_picard_bench.sh` (Phase 3 tests + benchmark), `run_cpu.sh` (OpenMP baseline, no GPU), `check_gpu.sh`, `profile_nsys.sh`, `profile_ncu.sh` + `ncu_summary.py` |
 | `docs/phaseN/` | Per-phase summary (for the team) and deep dive (for details) |
 
 ## The model API (for Phase 3)

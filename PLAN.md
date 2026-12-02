@@ -10,7 +10,10 @@ usable tolerances: plain Picard is a no-go at d = 10. Warm start from the previo
 measured on the RTX 4000 Ada (bf16): graph-mode Picard 1.28x (tol 1e-1) / 1.07x (tol 1e-2) over the 5.23 ms sequential graph,
 within ~3% of the network-only ideal; warm start measured at 3.65x (R = 1, W = 10), confirming Phase 2's predicted timing,
 but the safe speedup stays ~1.1-1.25x until the stopping test is safe for warm starts (`docs/phase3/summary.md`).
-Next: Phase 4.
+**Phase 4, OpenMP CPU baseline done** (branch `phase4`): scan + reduction on the CPU, validated on Euler;
+at n = 1600 one AVX-512 core (0.5-3 us) keeps up with one GPU launch (1.7-2.6 us) and threads do not help;
+at n = 2^20 the GPU is 3-4.5x faster, OpenMP scales 2.5-11x on 16 cores, SIMD gives 2-8x per core (`docs/phase4/summary.md`).
+Next: rest of Phase 4.
 
 Goal (proposal): run several flow-matching denoising steps in one batched network call, fix them with a parallel prefix sum,
 repeat until converged (Picard), in our own CUDA kernels; report call cost vs W, rounds R to converge, and end-to-end speedup `d / (R*c)`.
@@ -96,6 +99,7 @@ Course deadline: **TBD (fill in)**. Phases 1 and 2 are done; Phase 3 is next.
   (done in Phase 3 for the small preset: `bench_picard` [3]).
 - **OpenMP CPU baseline** (proposal lists OpenMP/vectorisation as a course topic): at least the sequential sampler or the scan + reduction
   on the CPU with OpenMP, compared with the GPU version. A full CPU port of the model stays optional.
+  **Done** (scan + reduction, branch `phase4`, Euler jobs 135434/135435): `docs/phase4/summary.md`.
 - Optional: fused attention/norm kernels. Smarter initial guess: previous-chunk warm start measured on trained pi0 (Phase 2)
   and timed on the GPU (Phase 3); what is missing is a stopping test that is safe for warm starts.
 

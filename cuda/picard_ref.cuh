@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-#include "common.cuh"
+#include "host_data.h"
 
 struct PicardRef {
     int W = 0, R = 0;
