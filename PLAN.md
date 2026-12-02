@@ -8,8 +8,9 @@ usable tolerances: plain Picard is a no-go at d = 10. Warm start from the previo
 (the stopping test accepts warm guesses that barely move; stricter rules do not fix it). `docs/phase2/summary.md`.
 **Phase 3 done** (branch `phase3`, pending team review): CUDA Picard sampler,
 measured on the RTX 4000 Ada (bf16): graph-mode Picard 1.28x (tol 1e-1) / 1.07x (tol 1e-2) over the 5.23 ms sequential graph,
-within ~3% of the network-only ideal; previous-chunk warm start up to 3.65x when consecutive chunks are nearly identical,
-no gain beyond a few percent of change (`docs/phase3/summary.md`). Next: measure the real chunk-to-chunk change on trained pi0.
+within ~3% of the network-only ideal; warm start measured at 3.65x (R = 1, W = 10), confirming Phase 2's predicted timing,
+but the safe speedup stays ~1.1-1.25x until the stopping test is safe for warm starts (`docs/phase3/summary.md`).
+Next: Phase 4.
 
 Goal (proposal): run several flow-matching denoising steps in one batched network call, fix them with a parallel prefix sum,
 repeat until converged (Picard), in our own CUDA kernels; report call cost vs W, rounds R to converge, and end-to-end speedup `d / (R*c)`.
@@ -95,8 +96,8 @@ Course deadline: **TBD (fill in)**. Phases 1 and 2 are done; Phase 3 is next.
   (done in Phase 3 for the small preset: `bench_picard` [3]).
 - **OpenMP CPU baseline** (proposal lists OpenMP/vectorisation as a course topic): at least the sequential sampler or the scan + reduction
   on the CPU with OpenMP, compared with the GPU version. A full CPU port of the model stays optional.
-- Optional: fused attention/norm kernels. Smarter initial guess: previous-chunk warm start done in Phase 3 on our model
-  (`reference/study_warm_start.py`); still to measure on trained pi0 with consecutive frames (and a time-shifted guess).
+- Optional: fused attention/norm kernels. Smarter initial guess: previous-chunk warm start measured on trained pi0 (Phase 2)
+  and timed on the GPU (Phase 3); what is missing is a stopping test that is safe for warm starts.
 
 ## Phase 5 - Large-model evaluation, report, demo
 - pi0-sized action expert (~300M parameters) that **matches pi0's Gemma-300M expert exactly and loads real pi0 weights**, with the prefix

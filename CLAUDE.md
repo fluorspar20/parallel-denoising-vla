@@ -20,9 +20,9 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
 - **Phase 3 (Picard in CUDA): done on branch `phase3`, pending team review.** `PicardSampler` matches PyTorch round by round; graph
   mode is within ~3% of the network-only ideal. Measured on the RTX 4000 Ada (bf16): plain
   Picard 1.28x (tol 1e-1) / 1.07x (tol 1e-2) over the 5.23 ms sequential graph; warm start
-  from the previous chunk up to 3.65x (R = 1, W = 10) when consecutive chunks are nearly
-  identical, fading to no gain beyond a few percent of change. Open: the real chunk-to-chunk
-  change on trained pi0. Read `docs/phase3/summary.md`. Plan: `PLAN.md`.
+  3.65x measured at R = 1 (W = 10), confirming Phase 2's predicted timing, but its safe speedup
+  stays ~1.1–1.25x (Phase 2 Result 4). The CUDA sampler implements the default stopping rule
+  only (no `confirm` / `err_dims`). Read `docs/phase3/summary.md`. Plan: `PLAN.md`.
 - Open team decisions: GEMM of record (proposal: cuBLAS), main precision (proposal: bf16
   weights/inputs with fp32 accumulation).
 

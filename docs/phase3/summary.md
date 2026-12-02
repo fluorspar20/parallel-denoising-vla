@@ -1,9 +1,11 @@
 # Phase 3 Summary — Picard in CUDA
 
-_Last updated 2026-11-25. Status: done on branch `phase3`, pending team review. The CUDA Picard sampler matches PyTorch round by round,
+_Last updated 2026-12-02. Status: done, pending team review. The CUDA Picard sampler matches PyTorch round by round,
 and its graph mode is within ~3% of the network-only ideal. Plain Picard: **1.28x** at tol 1e-1,
-**1.07x** at tol 1e-2. Warm start from the previous chunk: **up to 3.65x** when consecutive chunks
-are nearly identical; how often that holds for a real robot is the open question._
+**1.07x** at tol 1e-2. Warm start from the previous chunk: **3.65x measured** when consecutive chunks
+are nearly identical, which confirms the timing behind Phase 2's trained-pi0 prediction (3.61x at a
+1-frame gap); but Phase 2 Result 4 shows the stopping test is unsafe for warm starts, so under a 1%
+worst-case error limit only ~1.1–1.25x is left._
 
 Details, every table, kernel decisions and pitfalls: [deep-dive.md](deep-dive.md).
 
@@ -96,21 +98,30 @@ times, which the table above confirms within ~3%). Median R, tol 1e-2:
 Warm start pays off only when consecutive chunks differ by less than ~1%. At tol 1e-1 it looks
 better but accepts guesses up to 1.7% off sequential, so tol 1e-2 is the honest setting.
 
+**How this fits Phase 2's trained-pi0 warm start** (`docs/phase2/summary.md`, Results 3–4, done
+in parallel). On real LIBERO frames, consecutive chunks change by 0.3% at a 1-frame gap and 1% at 5
+frames, where Phase 2 predicts R = 1 → 3.61x and R = 3 → 1.79x: the same R-vs-change relation as
+our model (table above), and our GPU measurement (3.65x at R = 1) confirms the time per round they
+assumed. The catch is accuracy: our 4-seed study never saw a bad stop, but on real frames a warm
+guess can be accepted after one round with a 9–12% error, and stricter rules (confirming round,
+real dims only) do not fix it. Phase 2's **safe** speedup (worst-case error ≤ 1%) is ~1.1–1.25x.
+
 ## Conclusions
 
 1. **Plain Picard at d = 10 gives at most ~1.3x, and only at a loose tolerance.** The CUDA
    implementation is not the limit (graph mode ≈ ideal); R and c(W) are.
-2. **Warm start is the only lever that changes the picture**: up to 3.65x measured, but only if
-   consecutive chunks are within ~1% of each other.
+2. **Warm start is fast when it is right**: 3.65x measured on the GPU when consecutive chunks are
+   within ~0.3%, fading past ~1% of change. Phase 2 shows on trained pi0 that the current stopping
+   test cannot tell when a warm guess is right, so the safe speedup is ~1.1–1.25x until a better
+   test exists.
 
 ## Open
 
-- **Measure the real chunk-to-chunk change**: run trained pi0 (`reference/trained_pi0.py`) on
-  consecutive frames of one LIBERO episode with the same noise, report how much consecutive
-  chunks differ and R with `init=<previous trajectory>`. Needs the pi0 venv on Euler (Hugging
-  Face token + PaliGemma license, `scripts/setup_pi0_env.sh`). Note that a real robot executes
-  part of the chunk before asking for the next one, so the previous trajectory may need shifting
-  in time.
+- **A stopping test that is safe for warm starts** (Phase 2 Result 4): the real chunk-to-chunk
+  change is now measured (Phase 2 Result 3); what blocks the warm-start speedup is accuracy.
+- The CUDA sampler implements `picard_solve`'s default rule only (`confirm = 1`, all dims). Phase 2
+  later added `confirm` and `err_dims`; porting them is a small change to `picard_update`
+  (a per-state counter and a column mask) if a variant turns out to be worth timing.
 - fp32 anomaly: graph Picard at W = 1 measured 8.10 ms vs 8.63 ms for the sequential graph (same
   10 calls); probably different cuBLAS fp32 kernels between captures. bf16 is unaffected.
 - The fused update runs in one block, so its time grows with W (2.5 µs at W = 1, 11.5 µs at W = 10);

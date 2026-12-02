@@ -209,13 +209,18 @@ trajectory buffer included in the time:
 
 The study predicted 3.55x, 2.89x and 1.66x, so its timing model holds within ~3%.
 
-### What is still unknown
+### How it relates to Phase 2's trained-pi0 warm start
 
-How much consecutive chunks differ on a real robot. Our model's ε has no physical meaning; the
-chunk change does. Next measurement: trained pi0 on consecutive frames of one LIBERO episode, same
-noise, `picard_solve(init=<previous trajectory>)`. A real controller executes part of the chunk
-before re-planning, so the natural guess may be the previous trajectory shifted by the executed
-steps; both variants should be tried.
+Phase 2 measured the real case in parallel (`reference/warmstart.py`, `docs/phase2/summary.md`
+Results 3–4): trained pi0, LIBERO, same noise, the previous call's trajectory as the guess. Consecutive
+chunks change by 0.3% at a 1-frame gap (R = 1, W = 10: 3.61x predicted), 1% at 5 frames (R = 3:
+1.79x) and 8–30% from 10 frames on (no gain); straight-line and time-shifted guesses were no better
+than cold. That is the same R-vs-change relation as our ε study, and our GPU number (3.65x at R = 1)
+confirms their timing model. Their Result 4 adds what our 4-seed study could not see: on some real
+frames the warm guess is accepted after one round with a 9–12% action error, and neither a
+confirming round nor checking only the 7 real dims fixes it; the speedup that keeps the worst-case
+error ≤ 1% is ~1.1–1.25x. Our sampler implements the default rule (`confirm = 1`, all dims) that the
+exported references use; main's `picard.py` reproduces those references bit for bit.
 
 ## 7. Pitfalls we hit
 
