@@ -1,7 +1,7 @@
 # Project plan (v1): parallel denoising steps (Picard + prefix sum) for a VLA action expert
 
 Status: **Phase 1 done** (best sequential baseline 5.29 ms/chunk, bf16 + CUDA Graphs; c(W) measured for W = 1..5,
-c(5) = 1.70). **Phase 2 (the go/no-go)**: R = 5-8 at d = 10 on both random weights and trained pi0
+c(5) = 1.70). **Phase 2 done (the go/no-go)**: R = 5-8 at d = 10 on both random weights and trained pi0
 (`lerobot/pi0_libero_base`, 16 LIBERO frames), i.e. a predicted speedup of at most ~1.2-1.3x (tol 1e-1) and ~1.0-1.1x at
 usable tolerances: plain Picard is a no-go at d = 10. Warm start from the previous call's trajectory: median
 1.8-3.6x when re-planning every <= 5 frames, but only ~1.1-1.25x once the worst-case action error must stay <= 1%
@@ -19,12 +19,12 @@ Scope assumptions (state these in the report):
   proposal's motivation quotes ~100 ms for a full pi0 call.
 
 ## Schedule and owners
-Course deadline: **TBD (fill in)**. Phase 2 has priority now; Phase 3 CUDA work can start in parallel since it is needed either way.
+Course deadline: **TBD (fill in)**. Phases 1 and 2 are done; Phase 3 is next.
 
 | Phase | Owner(s) | Target date |
 |---|---|---|
 | 1 - Baseline | done (`phase1`) | done |
-| 2 - Picard reference + convergence | TBD | TBD |
+| 2 - Picard reference + convergence | done (`phase2`) | done |
 | 3 - Batched CUDA + Picard kernels | TBD | TBD |
 | 4 - Precision, optimisation, cost breakdown | TBD | TBD |
 | 5 - Large model, report, demo | TBD | TBD |
@@ -48,7 +48,12 @@ Course deadline: **TBD (fill in)**. Phase 2 has priority now; Phase 3 CUDA work 
   Whatever the decision, **the own tiled GEMM's c(W) curve is still reported**: it is a proposal deliverable.
 - Exit: baseline within ~2x of the memory-bound ideal, or a profile-backed explanation of the gap.
 
-## Phase 2 - Picard algorithm in PyTorch + convergence study (priority now; GPU optional)
+## Phase 2 - Picard algorithm in PyTorch + convergence study (done)
+- **Done.** R = 5-8 at d = 10 on random weights and trained pi0: plain Picard is a no-go (<= ~1.1-1.3x predicted).
+  Warm start: median 1.8-3.6x at gaps <= 5 frames, ~1.1-1.25x under a 1% worst-case error limit. Results:
+  `docs/phase2/summary.md`, details: `docs/phase2/deep-dive.md`. Not done: SmolVLA (secondary, dropped); the d = 16/20
+  sweep ran on random weights only. Moved to later phases: R in bf16 (Phase 3 CUDA sampler), bf16-vs-fp32 error on
+  the sensitive frames and closed-loop warm start (Phase 4).
 - Picard reference: batched step evaluation, `cumsum` fix starting from the window's first state x_s (not x_0), sliding window of W steps,
   convergence test as defined above. New steps entering the window are initialised by copying the last converged state.
 - Measure R vs tolerance (1e-2 .. 1e-6), vs W, vs d, and vs initial guess (copy x_s; previous chunk's trajectory).
