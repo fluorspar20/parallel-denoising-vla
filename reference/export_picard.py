@@ -19,7 +19,9 @@ import numpy as np
 import torch
 
 from export import read_tensor
-from model import PRESETS, init_params, make_context
+from dataclasses import fields
+
+from model import PRESETS, Config, init_params, make_context
 from picard import picard, rel_err
 
 
@@ -41,10 +43,31 @@ def read_config(out_dir):
         return dict(ln.split() for ln in f if ln.strip())
 
 
+CONTEXT_KEYS = ("noise", "prefix_k", "prefix_v", "times", "time_emb", "rope_cos", "rope_sin")
+
+
+def load_exported(out):
+    """Params, context and Config of a directory written by export_pi0.py (real weights).
+    Nothing is regenerated from seeds: everything is read back from the .bin files."""
+    conf = read_config(out)
+    names = {f.name: f.type for f in fields(Config)}
+    cfg = Config(**{k: (int(conf[k]) if names[k] in (int, "int") else float(conf[k])) for k in names})
+    p, ctx = {}, {}
+    for ln in open(os.path.join(out, "manifest.txt")):
+        name, nd, *shape = ln.split()
+        if name.startswith("ref."):
+            continue
+        t = torch.from_numpy(read_tensor(out, name, tuple(int(x) for x in shape[:int(nd)])).copy())
+        (ctx if name in CONTEXT_KEYS else p)[name] = t
+    return p, ctx, cfg
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preset", default="small", choices=sorted(PRESETS))
     ap.add_argument("--data", default=None, help="dataset dir written by export.py (default data/<preset>)")
+    ap.add_argument("--real", action="store_true",
+                    help="--data is a frame_XX directory from export_pi0.py: read weights/context back from it")
     ap.add_argument("--W", type=int, required=True)
     ap.add_argument("--tol", type=float, required=True)
     ap.add_argument("--init", default="copy", choices=["copy", "extrapolate"])
@@ -53,12 +76,15 @@ def main():
     if not os.path.exists(os.path.join(out, "manifest.txt")):
         raise SystemExit(f"{out}/manifest.txt not found: run export.py --preset {args.preset} first")
 
-    conf = read_config(out)
-    cfg = PRESETS[args.preset]
-    if int(conf["num_steps"]) != cfg.num_steps:
-        raise SystemExit("dataset was exported with a different d; re-run export.py")
-    p = init_params(cfg, int(conf["weight_seed"]))
-    ctx = make_context(cfg, int(conf["input_seed"]))
+    if args.real:
+        p, ctx, cfg = load_exported(out)
+    else:
+        conf = read_config(out)
+        cfg = PRESETS[args.preset]
+        if int(conf["num_steps"]) != cfg.num_steps:
+            raise SystemExit("dataset was exported with a different d; re-run export.py")
+        p = init_params(cfg, int(conf["weight_seed"]))
+        ctx = make_context(cfg, int(conf["input_seed"]))
 
     # Same seeds must give the same model as the exported one.
     ref_actions = torch.from_numpy(read_tensor(out, "ref.actions", (cfg.horizon, cfg.action_dim)))

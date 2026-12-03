@@ -1,0 +1,27 @@
+GPU: NVIDIA RTX 4000 Ada Generation  (node euler01)
+NVIDIA Nsight Systems version 2025.3.2.367-253236224375v0
+make: 'build/bench_forward' is up to date.
+
+================ graph, bf16, W=1 ================
+mode=graph prec=bf16 W=1 iters=20: 9781.4 us per call (wall time on the GPU clock)
+-- GPU time per kernel (per call) --
+   time%    us/call   n/call    avg us  kernel
+    72.6     6977.1     18.0    387.62  void attention_v3a_kernel<(int)8>(const float *, const float *, const 
+    12.3     1180.9     54.0     21.87  ampere_s16816gemm_bf16_64x64_ldg8_stages_64x5_nn
+    10.8     1042.3     18.0     57.91  ampere_s16816gemm_bf16_256x128_ldg8_stages_32x3_nn
+     1.1      105.6     36.0      2.93  void rmsnorm_kernel<__nv_bfloat16>(const float *, const float *, T1 *,
+     1.0       92.4     18.0      5.14  attention_merge_kernel(const float *, float *, int, int, int)
+     0.6       56.4     18.0      3.14  void geglu_kernel<__nv_bfloat16>(const float *, const float *, int, T1
+     0.5       45.5     18.0      2.53  rope_qk_kernel(float *, float *, const float *, const float *, int, in
+     0.4       37.2      1.0     37.23  ampere_sgemm_128x64_nn
+     0.3       27.7     18.0      1.54  void convert_kernel<__nv_bfloat16>(const float *, T1 *, unsigned long)
+     0.2       21.8      2.0     10.90  ampere_sgemm_128x32_nn
+     0.1       11.8      4.0      2.96  void cublasLt::splitKreduce_kernel<(int)32, (int)16, int, float, float
+     0.1        5.6      4.0      1.40  bias_act_kernel(float *, const float *, int, int, Act)
+             9613.3  <- all kernels, us per call
+-- CPU time per CUDA API call (all 20 calls) --
+   time%    calls    avg us  API call
+    69.6        1 136104.77  cudaEventSynchronize
+    30.2       20   2951.38  cudaGraphLaunch_v10000
+     0.3        2    261.14  cudaEventRecord
+     0.0        1      7.04  cuProfilerStart

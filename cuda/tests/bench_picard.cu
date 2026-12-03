@@ -70,12 +70,26 @@ static double rel_err(const std::vector<float>& got, const std::vector<float>& w
     return den > 0.0 ? num / den : num;
 }
 
+// Same, on the first `dims` of the A action dims of every row (pi0: the 7 real dims out of 32).
+static double rel_err_dims(const std::vector<float>& got, const std::vector<float>& want, int A,
+                           int dims) {
+    double num = 0.0, den = 0.0;
+    for (size_t i = 0; i < got.size(); ++i) {
+        if (int(i % A) >= dims) continue;
+        num = std::fmax(num, std::fabs(double(got[i]) - want[i]));
+        den = std::fmax(den, std::fabs(double(want[i])));
+    }
+    return den > 0.0 ? num / den : num;
+}
+
 struct PicardCase {
     float tol;
     int W;
     PicardStats st;
     std::vector<int> widths;         // window size of every round (last ones may be < W)
-    double err_vs_seq = 0.0;
+    double err_vs_seq = 0.0;         // all A dims, vs the sequential bf16/fp32 chunk of this run
+    double err_real_vs_seq = 0.0;    // first `real` dims only
+    double err_real_vs_ref = 0.0;    // first `real` dims vs PyTorch's fp32 sequential chunk (ref.actions)
 };
 
 int main(int argc, char** argv) {
@@ -98,6 +112,11 @@ int main(int argc, char** argv) {
                 precision_name(m.prec), d, repeats);
 
     const HostTensor noise = ds.load("noise");
+    // pi0 exports record how many action dims are real (7 of 32 on LIBERO); other data: all of them.
+    const int real = ds.has_config("real_action_dims") ? ds.config_int("real_action_dims") : c.A;
+    const HostTensor ref_actions = ds.load("ref.actions");     // [H, A], PyTorch fp32 sequential
+    std::printf("error columns: 'err' = all %d dims vs this run's sequential chunk; 'real' = first %d dims "
+                "vs the sequential chunk; 'ref' = first %d dims vs PyTorch fp32\n", c.A, real, real);
 
     // ------------------------------------------------------------- [1]
     std::vector<Variant> calls;
@@ -134,7 +153,7 @@ int main(int argc, char** argv) {
     seq_graph.capture(s, [&] { sample_euler(m, ws, seq_xs.ptr, seq_vs.ptr, s); });
 
     std::vector<PicardCase> cases;
-    for (float tol : {1e-1f, 1e-2f})
+    for (float tol : {1e-1f, 3e-2f, 1e-2f})
         for (int W : {1, 2, 3, 4, 5, 8, d})
             if (W <= d) cases.push_back({tol, W, {}, {}, 0.0});
     // One untimed run per case: rounds, window widths, and the result's accuracy.
@@ -142,7 +161,10 @@ int main(int argc, char** argv) {
         pc.st = ps.run(m, ws, pic_xs.ptr, {pc.W, pc.tol}, s,
                        [&](const PicardRound& r) { pc.widths.push_back(r.e - r.s); });
         const std::vector<float> x = pic_xs.download();
-        pc.err_vs_seq = rel_err(std::vector<float>(x.begin() + size_t(d) * n, x.end()), seq_actions);
+        const std::vector<float> act(x.begin() + size_t(d) * n, x.end());
+        pc.err_vs_seq = rel_err(act, seq_actions);
+        pc.err_real_vs_seq = rel_err_dims(act, seq_actions, c.A, real);
+        pc.err_real_vs_ref = rel_err_dims(act, ref_actions.data, c.A, real);
     }
 
     // Graph mode: one sampler per case, so each keeps its own captured graphs
@@ -214,19 +236,23 @@ int main(int argc, char** argv) {
                 seq_g.median / 1000.f, 100.f * seq_g.spread());
     std::printf("  seq eager  %7.3f ms (spread %2.0f%%)\n", seq_e.median / 1000.f,
                 100.f * seq_e.spread());
-    std::printf("\n  %-5s %-3s %-3s %-4s %9s %9s %9s %9s %10s %10s %10s\n", "tol", "W", "R", "nfe",
-                "eager ms", "graph ms", "ideal ms", "formula", "eager/seq", "graph/seq",
-                "err vs seq");
+    const double seq_floor = rel_err_dims(seq_actions, ref_actions.data, c.A, real);
+    std::printf("  this precision's sequential chunk vs PyTorch fp32, first %d dims: %.2e "
+                "(the floor for the 'ref' column)\n", real, seq_floor);
+    std::printf("\n  %-5s %-3s %-3s %-4s %9s %9s %9s %9s %10s %10s %10s %10s %10s\n", "tol", "W", "R",
+                "nfe", "eager ms", "graph ms", "ideal ms", "formula", "eager/seq", "graph/seq",
+                "err vs seq", "real vs seq", "real vs ref");
     for (size_t i = 0; i < cases.size(); ++i) {
         const PicardCase& pc = cases[i];
         const Summary se = eager_of(i), sg = graph_of(i);
         double ideal = 0.0;
         for (int w : pc.widths) ideal += t_call[w];
         const double formula = double(d) / (pc.st.rounds * (t_call[pc.W] / t_call[1]));
-        std::printf("  %-5.0e %-3d %-3d %-4d %9.3f %9.3f %9.3f %8.2fx %9.2fx %9.2fx %10.1e%s\n",
+        std::printf("  %-5.0e %-3d %-3d %-4d %9.3f %9.3f %9.3f %8.2fx %9.2fx %9.2fx %10.1e %10.1e %10.1e%s\n",
                     pc.tol, pc.W, pc.st.rounds, pc.st.nfe, se.median / 1000.f, sg.median / 1000.f,
                     ideal / 1000.0, formula, seq_g.median / se.median, seq_g.median / sg.median,
-                    pc.err_vs_seq, pc.st.converged ? "" : "  NOT CONVERGED");
+                    pc.err_vs_seq, pc.err_real_vs_seq, pc.err_real_vs_ref,
+                    pc.st.converged ? "" : "  NOT CONVERGED");
     }
     std::printf("\n  ideal = sum of the rounds' graph call times (no launch, update or sync cost);\n"
                 "  formula = d / (R c(W)); eager/seq, graph/seq = speedup over the seq graph baseline.\n");
@@ -250,22 +276,24 @@ int main(int argc, char** argv) {
         CUDA_CHECK(cudaGetDeviceProperties(&p, 0));
         f << "gpu,precision,d,repeats,tol,W,R,nfe,converged,picard_ms,picard_spread,ideal_ms,"
              "formula_speedup,seq_graph_ms,seq_eager_ms,speedup_vs_graph,speedup_vs_eager,"
-             "err_vs_seq,picard_graph_ms,picard_graph_spread,graph_speedup_vs_graph\n";
+             "err_vs_seq,picard_graph_ms,picard_graph_spread,graph_speedup_vs_graph,"
+             "err_real_vs_seq,err_real_vs_ref,seq_floor_real_vs_ref,real_dims,frame\n";
         for (size_t i = 0; i < cases.size(); ++i) {
             const PicardCase& pc = cases[i];
             const Summary sm = eager_of(i), sg = graph_of(i);
             double ideal = 0.0;
             for (int w : pc.widths) ideal += t_call[w];
-            char row[640];
+            char row[800];
             std::snprintf(row, sizeof(row),
                           "\"%s\",%s,%d,%d,%g,%d,%d,%d,%d,%.4f,%.3f,%.4f,%.3f,%.4f,%.4f,%.3f,%.3f,%.3e,"
-                          "%.4f,%.3f,%.3f\n",
+                          "%.4f,%.3f,%.3f,%.3e,%.3e,%.3e,%d,\"%s\"\n",
                           p.name, precision_name(m.prec), d, repeats, pc.tol, pc.W, pc.st.rounds,
                           pc.st.nfe, int(pc.st.converged), sm.median / 1000.f, sm.spread(),
                           ideal / 1000.0, double(d) / (pc.st.rounds * (t_call[pc.W] / t_call[1])),
                           seq_g.median / 1000.f, seq_e.median / 1000.f, seq_g.median / sm.median,
                           seq_e.median / sm.median, pc.err_vs_seq, sg.median / 1000.f, sg.spread(),
-                          seq_g.median / sg.median);
+                          seq_g.median / sg.median, pc.err_real_vs_seq, pc.err_real_vs_ref, seq_floor,
+                          real, dir.c_str());
             f << row;
         }
         std::printf("  wrote %s\n", csv_path.c_str());

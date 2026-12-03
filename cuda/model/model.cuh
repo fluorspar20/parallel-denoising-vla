@@ -17,6 +17,7 @@
 
 #include "common.cuh"
 #include "kernels/attention.cuh"
+#include "kernels/attention_tc.cuh"
 #include "kernels/axpy.cuh"
 #include "kernels/convert.cuh"
 #include "kernels/elementwise.cuh"
@@ -86,9 +87,10 @@ inline const char* fwd_part_name(int i) {
 }
 constexpr unsigned kPartGemms = kPartQKV | kPartOProj | kPartGateUp | kPartDown;
 
-enum class AttnKernel { Flash2, V3A, V3B };
+// TC = tensor-core attention (kernels/attention_tc.cuh): bf16 path only; in fp32 it falls back to v3b.
+enum class AttnKernel { Flash2, V3A, V3B, TC };
 inline const char* attn_name(AttnKernel a) {
-    return a == AttnKernel::Flash2 ? "flash2" : a == AttnKernel::V3A ? "v3a" : "v3b";
+    return a == AttnKernel::Flash2 ? "flash2" : a == AttnKernel::V3A ? "v3a" : a == AttnKernel::V3B ? "v3b" : "tc";
 }
 
 struct LayerWeights {
@@ -115,6 +117,7 @@ struct Model {
     DeviceBuffer final_norm, action_out_w, action_out_b;
     // context
     DeviceBuffer prefix_k, prefix_v;   // [L, P, HD]
+    DeviceArray<bf16> prefix_k_h, prefix_v_h;   // [L, Pp, HD] bf16, rows P..Pp-1 zero (tensor-core attention)
     DeviceBuffer time_emb;             // [d, D]
     DeviceBuffer rope_cos, rope_sin;   // [H, HD/2]
     Precision prec = Precision::FP32;   // which GEMM path forward() takes
@@ -166,6 +169,15 @@ struct Model {
         action_out_b = up("action_out.b");
         prefix_k = up("prefix_k");
         prefix_v = up("prefix_v");
+        prefix_k_h = padded_bf16(ds.load("prefix_k").data, c.L, c.P, c.HD);
+        prefix_v_h = padded_bf16(ds.load("prefix_v").data, c.L, c.P, c.HD);
+        // Experiments without recompiling: PDVLA_ATTN=tc|v3a|v3b|flash2 sets the attention kernel for every W.
+        if (const char* e = std::getenv("PDVLA_ATTN")) {
+            const std::string name = e;
+            for (AttnKernel a : {AttnKernel::Flash2, AttnKernel::V3A, AttnKernel::V3B, AttnKernel::TC})
+                if (name == attn_name(a)) attn_small = attn_large = a;
+            std::printf("PDVLA_ATTN=%s -> attention kernel %s\n", e, attn_name(attn_small));
+        }
         time_emb = up("time_emb");
         rope_cos = up("rope_cos");
         rope_sin = up("rope_sin");
@@ -195,6 +207,16 @@ struct Model {
         size_t gemm = 0;
         for (const auto& w : layers) gemm += w.wq.n + w.wk.n + w.wv.n + w.wo.n + w.w_gu.n + w.w_down.n;
         return weight_bytes() - gemm * (sizeof(float) - sizeof(bf16));
+    }
+
+    // [L, P, HD] fp32 -> [L, pad8(P), HD] bf16 with zero rows at the end of every layer.
+    static DeviceArray<bf16> padded_bf16(const std::vector<float>& src, int L, int P, int HD) {
+        const int Pp = attn_tc_pad(P);
+        std::vector<bf16> out(size_t(L) * Pp * HD, __float2bfloat16(0.f));
+        for (int l = 0; l < L; ++l)
+            for (size_t i = 0; i < size_t(P) * HD; ++i)
+                out[size_t(l) * Pp * HD + i] = __float2bfloat16(src[size_t(l) * P * HD + i]);
+        return DeviceArray<bf16>(out);
     }
 
     // Concatenate row-major [D, widths[j]] matrices side by side -> [D, sum(widths)].
@@ -234,6 +256,8 @@ struct Workspace {
     DeviceBuffer x, xn, h, h2, q, k, v, qkv, att, gu, act;
     DeviceArray<bf16> xn_h, att_h, act_h;   // bf16 GEMM inputs (BF16 path only)
     DeviceBuffer attn_part;                 // attention v3a partial softmax states
+    DeviceBuffer attn_tc_f;                 // tensor-core attention scratch (scores), fp32
+    DeviceArray<bf16> attn_tc_h;            // ... and its bf16 part (packed q/k/v, probabilities)
     Workspace(const ModelConfig& c, int max_W_)
         : max_W(max_W_),
           x(rows(c) * c.D), xn(rows(c) * c.D), h(rows(c) * c.D), h2(rows(c) * 2 * c.D),
@@ -241,7 +265,9 @@ struct Workspace {
           qkv(rows(c) * (c.QD() + 2 * c.HD)), att(rows(c) * c.QD()),
           gu(rows(c) * 2 * c.F), act(rows(c) * c.F),
           xn_h(rows(c) * c.D), att_h(rows(c) * c.QD()), act_h(rows(c) * c.F),
-          attn_part(attn_scratch(c, max_W_)) {}
+          attn_part(attn_scratch(c, max_W_)),
+          attn_tc_f(attn_tc_sizes(max_W_, c.H, c.NH, c.HD, c.P).floats()),
+          attn_tc_h(attn_tc_sizes(max_W_, c.H, c.NH, c.HD, c.P).halves()) {}
     // Largest v3a scratch over W = 1..max_W (allocated once, before any graph capture).
     static size_t attn_scratch(const ModelConfig& c, int max_W) {
         size_t n = 1;
@@ -343,6 +369,15 @@ inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb
                 attention_v3a_ld(q, ldq, k, v, ldkv, lpk, lpv, ws.att.ptr, ws.attn_part.ptr, W,
                                  c.H, c.NH, c.HD, c.P, s);
                 break;
+            case AttnKernel::TC:
+                if (h16 && attn_tc_supported(c.HD)) {
+                    const size_t lpre_h = size_t(attn_tc_pad(c.P)) * c.HD;
+                    attention_tc_ld(hb, q, ldq, k, v, ldkv, m.prefix_k_h.ptr + l * lpre_h,
+                                    m.prefix_v_h.ptr + l * lpre_h, ws.att.ptr, ws.attn_tc_f.ptr,
+                                    ws.attn_tc_h.ptr, W, c.H, c.NH, c.HD, c.P, s);
+                    break;
+                }
+                [[fallthrough]];       // fp32 (or HD not a multiple of 8): the v3b path
             case AttnKernel::V3B:
                 attention_v3b_ld(q, ldq, k, v, ldkv, lpk, lpv, ws.att.ptr, ws.attn_part.ptr, W,
                                  c.H, c.NH, c.HD, c.P, s);

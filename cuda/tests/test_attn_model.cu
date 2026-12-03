@@ -32,8 +32,9 @@ static const Variant kVariants[] = {
     {"v3a", AttnKernel::V3A, AttnKernel::V3A},
     {"v3b", AttnKernel::V3B, AttnKernel::V3B},
     {"mixed", AttnKernel::V3A, AttnKernel::V3B},
+    {"tc", AttnKernel::TC, AttnKernel::TC},      // tensor-core attention: bf16 only, v3b in the fp32 rows
 };
-constexpr int kNumVariants = 4;
+constexpr int kNumVariants = 5;
 
 static void use(Model& m, const Variant& v) {
     m.attn_small = v.small;

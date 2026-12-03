@@ -1,0 +1,145 @@
+GPU: NVIDIA RTX 4000 SFF Ada Generation  (node euler01)
+===== build =====
+nvcc -O3 -std=c++17 -arch=sm_89 -lineinfo -Icuda cuda/tests/test_attention_tc.cu -o build/test_attention_tc -lcublas
+nvcc -O3 -std=c++17 -arch=sm_89 -lineinfo -Icuda cuda/tests/test_attn_model.cu -o build/test_attn_model -lcublas
+nvcc -O3 -std=c++17 -arch=sm_89 -lineinfo -Icuda cuda/tests/bench_forward.cu -o build/bench_forward -lcublas
+nvcc -O3 -std=c++17 -arch=sm_89 -lineinfo -Icuda cuda/tests/test_forward.cu -o build/test_forward -lcublas
+nvcc -O3 -std=c++17 -arch=sm_89 -lineinfo -Icuda cuda/tests/bench_picard.cu -o build/bench_picard -lcublas
+===== test_attention_tc =====
+GPU: NVIDIA RTX 4000 SFF Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+[1] vs CPU double (bf16 tolerance 2e-2)
+  tc W1 H50 NH8 HD256 P534 max_abs=1.841e-03  max_rel=6.231e-03  PASS
+  tc W1 H50 NH8 HD256 P534 fused-ld max_abs=1.582e-03  max_rel=4.749e-03  PASS
+  tc W2 H50 NH8 HD256 P816 max_abs=1.194e-03  max_rel=3.399e-03  PASS
+  tc W2 H50 NH8 HD256 P816 fused-ld max_abs=2.640e-03  max_rel=4.646e-03  PASS
+  tc W5 H50 NH8 HD256 P526 max_abs=2.916e-03  max_rel=6.565e-03  PASS
+  tc W5 H50 NH8 HD256 P526 fused-ld max_abs=1.940e-03  max_rel=4.992e-03  PASS
+  tc W3 H13 NH4 HD32 P20   max_abs=6.001e-03  max_rel=4.026e-03  PASS
+  tc W3 H13 NH4 HD32 P20 fused-ld max_abs=6.699e-03  max_rel=6.277e-03  PASS
+  tc W2 H9 NH6 HD64 P10    max_abs=6.464e-03  max_rel=4.568e-03  PASS
+  tc W2 H9 NH6 HD64 P10 fused-ld max_abs=5.225e-03  max_rel=3.415e-03  PASS
+  tc W3 H7 NH3 HD40 P5     max_abs=6.971e-03  max_rel=4.352e-03  PASS
+  tc W3 H7 NH3 HD40 P5 fused-ld max_abs=7.372e-03  max_rel=3.497e-03  PASS
+  tc W4 H50 NH8 HD64 P128  max_abs=3.099e-03  max_rel=4.213e-03  PASS
+  tc W4 H50 NH8 HD64 P128 fused-ld max_abs=3.023e-03  max_rel=4.435e-03  PASS
+  tc W1 H1 NH1 HD8 P1      max_abs=2.841e-03  max_rel=1.305e-03  PASS
+  tc W1 H1 NH1 HD8 P1 fused-ld max_abs=2.546e-03  max_rel=2.176e-03  PASS
+  tc W10 H50 NH8 HD256 P533 max_abs=1.828e-03  max_rel=3.960e-03  PASS
+  tc W10 H50 NH8 HD256 P533 fused-ld max_abs=1.751e-03  max_rel=4.317e-03  PASS
+
+[2] timing, us per call (tc vs v3a fp32), pi0 heads, graph-free, median of 21
+  shape                            v3a        tc   v3a/tc  c_tc(W)
+  W1 H50 NH8 HD256 P534          397.2      35.7    11.1x     1.00
+  W2 H50 NH8 HD256 P534          773.1      37.4    20.7x     1.05
+  W3 H50 NH8 HD256 P534          831.6      44.3    18.8x     1.24
+  W5 H50 NH8 HD256 P534         1329.7      61.6    21.6x     1.73
+  W10 H50 NH8 HD256 P534        2644.5     112.3    23.5x     3.15
+  W1 H50 NH8 HD256 P816          448.0      31.7    14.1x     0.00
+  W5 H50 NH8 HD256 P816         1963.7      76.6    25.6x     0.00
+
+ALL PASS
+===== test_attn_model data/pi0/frame_00 =====
+GPU: NVIDIA RTX 4000 SFF Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/pi0/frame_00
+mixed = v3a for W < 4, v3b from W = 4 (its ceiling flatters Picard)
+
+[1] correctness (fp32 tol 1e-4, bf16 tol 5e-2)
+  fp32 flash2 velocity     max_abs=9.224e-06  max_rel=2.354e-06  PASS
+  fp32 flash2 stacked W=d  max_abs=1.368e-05  max_rel=2.957e-06  PASS
+  fp32 flash2 actions      max_abs=3.576e-06  max_rel=7.323e-07  PASS
+  fp32 v3a velocity        max_abs=7.033e-06  max_rel=1.795e-06  PASS
+  fp32 v3a vs flash2       max_abs=7.868e-06  max_rel=2.008e-06  PASS
+  fp32 v3a stacked W=d     max_abs=1.383e-05  max_rel=2.990e-06  PASS
+  fp32 v3a actions         max_abs=3.116e-06  max_rel=6.380e-07  PASS
+  fp32 v3b velocity        max_abs=7.033e-06  max_rel=1.795e-06  PASS
+  fp32 v3b vs flash2       max_abs=7.868e-06  max_rel=2.008e-06  PASS
+  fp32 v3b stacked W=d     max_abs=1.383e-05  max_rel=2.990e-06  PASS
+  fp32 v3b actions         max_abs=3.116e-06  max_rel=6.380e-07  PASS
+  fp32 mixed velocity      max_abs=7.033e-06  max_rel=1.795e-06  PASS
+  fp32 mixed vs flash2     max_abs=7.868e-06  max_rel=2.008e-06  PASS
+  fp32 mixed stacked W=d   max_abs=1.383e-05  max_rel=2.990e-06  PASS
+  fp32 mixed actions       max_abs=3.116e-06  max_rel=6.380e-07  PASS
+  fp32 tc velocity         max_abs=7.033e-06  max_rel=1.795e-06  PASS
+  fp32 tc vs flash2        max_abs=7.868e-06  max_rel=2.008e-06  PASS
+  fp32 tc stacked W=d      max_abs=1.383e-05  max_rel=2.990e-06  PASS
+  fp32 tc actions          max_abs=3.116e-06  max_rel=6.380e-07  PASS
+  bf16 flash2 velocity     max_abs=2.767e-02  max_rel=7.061e-03  PASS
+  bf16 flash2 stacked W=d  max_abs=4.487e-02  max_rel=9.701e-03  PASS
+  bf16 flash2 actions      max_abs=1.118e-02  max_rel=2.288e-03  PASS
+  bf16 v3a velocity        max_abs=3.150e-02  max_rel=8.040e-03  PASS
+  bf16 v3a vs flash2       max_abs=3.696e-02  max_rel=9.444e-03  PASS
+  bf16 v3a stacked W=d     max_abs=4.502e-02  max_rel=9.734e-03  PASS
+  bf16 v3a actions         max_abs=1.459e-02  max_rel=2.987e-03  PASS
+  bf16 v3b velocity        max_abs=3.150e-02  max_rel=8.040e-03  PASS
+  bf16 v3b vs flash2       max_abs=3.696e-02  max_rel=9.444e-03  PASS
+  bf16 v3b stacked W=d     max_abs=4.502e-02  max_rel=9.734e-03  PASS
+  bf16 v3b actions         max_abs=1.459e-02  max_rel=2.987e-03  PASS
+  bf16 mixed velocity      max_abs=3.150e-02  max_rel=8.040e-03  PASS
+  bf16 mixed vs flash2     max_abs=3.696e-02  max_rel=9.444e-03  PASS
+  bf16 mixed stacked W=d   max_abs=4.502e-02  max_rel=9.734e-03  PASS
+  bf16 mixed actions       max_abs=1.459e-02  max_rel=2.987e-03  PASS
+  bf16 tc velocity         max_abs=3.210e-02  max_rel=8.193e-03  PASS
+  bf16 tc vs flash2        max_abs=3.845e-02  max_rel=9.826e-03  PASS
+  bf16 tc stacked W=d      max_abs=5.452e-02  max_rel=1.179e-02  PASS
+  bf16 tc actions          max_abs=1.478e-02  max_rel=3.026e-03  PASS
+
+[2] timing with CUDA Graphs
+
+  fp32: one call (W=1) and sampler (10 calls)
+    flash2  one call 16797.0 us | sampler 168.21 ms
+    v3a     one call 14056.3 us | sampler 141.05 ms
+    v3b     one call 14077.7 us | sampler 141.05 ms
+    mixed   one call 14082.1 us | sampler 141.70 ms
+    tc      one call 14160.4 us | sampler 142.02 ms
+
+  fp32: us per call with W stacked steps (ceiling = best-case Picard speedup vs that variant's own W=1)
+  W       flash2       v3a       v3b     mixed        tc ceil flash2  ceil v3a  ceil v3b ceil mixed   ceil tc
+  1      17082.6   14121.3   14199.3   14208.9   14191.6     1.00x     1.00x     1.00x     1.00x     1.00x  (R=10)
+  2      24791.5   22558.2   22630.0   22636.5   22633.2     1.38x     1.25x     1.25x     1.26x     1.25x  (R=5)
+  3      34858.8   33194.6   33480.4   33545.1   33359.4     1.23x     1.06x     1.06x     1.06x     1.06x  (R=4)
+  4      42324.3   40644.5   40686.1   40637.6   40672.8     1.35x     1.16x     1.16x     1.17x     1.16x  (R=3)
+  5      48884.4   47921.8   47937.3   47835.3   47943.9     1.75x     1.47x     1.48x     1.49x     1.48x  (R=2)
+  8      77879.3   78695.0   78701.9   78919.8   78709.0     1.10x     0.90x     0.90x     0.90x     0.90x  (R=2)
+  10     92425.0   93446.4   93508.9   93485.1   93489.2     0.92x     0.76x     0.76x     0.76x     0.76x  (R=2)
+  16    147169.6  148701.7  148628.1  149050.0  149012.8     0.58x     0.47x     0.48x     0.48x     0.48x  (R=2)
+
+  bf16: one call (W=1) and sampler (10 calls)
+    flash2  one call 13302.1 us | sampler 132.21 ms
+    v3a     one call 10310.4 us | sampler 103.67 ms
+    v3b     one call 10312.6 us | sampler 103.66 ms
+    mixed   one call 10320.5 us | sampler 103.72 ms
+    tc      one call  3592.9 us | sampler  36.56 ms
+
+  bf16: us per call with W stacked steps (ceiling = best-case Picard speedup vs that variant's own W=1)
+  W       flash2       v3a       v3b     mixed        tc ceil flash2  ceil v3a  ceil v3b ceil mixed   ceil tc
+  1      13429.9   10309.7   10328.5   10344.3    3567.5     1.00x     1.00x     1.00x     1.00x     1.00x  (R=10)
+  2      18034.1   15708.6   15763.9   15762.8    4300.1     1.49x     1.31x     1.31x     1.31x     1.66x  (R=5)
+  3      23254.7   21718.2   21739.5   21728.0    5247.2     1.44x     1.19x     1.19x     1.19x     1.70x  (R=4)
+  4      28651.1   27149.8   27166.0   27178.2    6091.4     1.56x     1.27x     1.27x     1.27x     1.95x  (R=3)
+  5      33705.1   32490.6   32550.3   32536.1    6675.1     1.99x     1.59x     1.59x     1.59x     2.67x  (R=2)
+  8      51546.0   51980.3   51986.9   51979.3   12443.3     1.30x     0.99x     0.99x     1.00x     1.43x  (R=2)
+  10     60686.6   61473.4   61460.7   61484.4   13206.1     1.11x     0.84x     0.84x     0.84x     1.35x  (R=2)
+  16     96073.8   97030.6   97095.0   97034.0   24090.4     0.70x     0.53x     0.53x     0.53x     0.74x  (R=2)
+
+ALL PASS
+===== bench_forward graph bf16 W=1 attention=v3a =====
+GPU: NVIDIA RTX 4000 SFF Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+PDVLA_ATTN=v3a -> attention kernel v3a
+mode=graph prec=bf16 W=1 iters=20: 10306.0 us per call (wall time on the GPU clock)
+Compare with the kernel-time total in the nsys report / 20: the difference is time the GPU sat idle between kernels.
+===== bench_forward graph bf16 W=1 attention=tc =====
+GPU: NVIDIA RTX 4000 SFF Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+PDVLA_ATTN=tc -> attention kernel tc
+mode=graph prec=bf16 W=1 iters=20: 3545.5 us per call (wall time on the GPU clock)
+Compare with the kernel-time total in the nsys report / 20: the difference is time the GPU sat idle between kernels.
+===== bench_forward graph bf16 W=5 attention=v3a =====
+GPU: NVIDIA RTX 4000 SFF Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+PDVLA_ATTN=v3a -> attention kernel v3a
+mode=graph prec=bf16 W=5 iters=20: 32360.2 us per call (wall time on the GPU clock)
+Compare with the kernel-time total in the nsys report / 20: the difference is time the GPU sat idle between kernels.
+===== bench_forward graph bf16 W=5 attention=tc =====
+GPU: NVIDIA RTX 4000 SFF Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+PDVLA_ATTN=tc -> attention kernel tc
+mode=graph prec=bf16 W=5 iters=20: 6682.6 us per call (wall time on the GPU clock)
+Compare with the kernel-time total in the nsys report / 20: the difference is time the GPU sat idle between kernels.
+node: euler01.engr.wisc.edu  job: 138837

@@ -73,6 +73,7 @@ public:
     bool has(const std::string& name) const { return shapes_.count(name) > 0; }
     const std::string& dir() const { return dir_; }
 
+    bool has_config(const std::string& key) const { return config_.count(key) > 0; }
     int config_int(const std::string& key) const { return std::stoi(config(key)); }
     float config_float(const std::string& key) const { return std::stof(config(key)); }
 

@@ -1,0 +1,473 @@
+GPU: NVIDIA RTX 4000 Ada Generation  (node euler04)
+make: 'build/bench_picard' is up to date.
+===== bench_picard frame_00 bf16 =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+PDVLA_ATTN=v3a -> attention kernel v3a
+data: data/pi0/frame_00 | bf16 | d = 10 | 7 repeats, median reported
+error columns: 'err' = all 32 dims vs this run's sequential chunk; 'real' = first 7 dims vs the sequential chunk; 'ref' = first 7 dims vs PyTorch fp32
+
+[1] one network call, w stacked states (CUDA Graph)
+  w            us   spread     c(w)
+  1        9341.1       0%     1.00
+  2       14244.2       0%     1.52
+  3       19606.1       0%     2.10
+  4       24311.6       0%     2.60
+  5       28810.2       0%     3.08
+  6       35460.8       0%     3.80
+  7       40094.8       0%     4.29
+  8       46061.7       0%     4.93
+  9       49912.0       0%     5.34
+  10      54400.1       0%     5.82
+
+[2] per action chunk (ms, median of 7)
+  seq graph   93.415 ms (spread  0%)   <- baseline of record
+  seq eager   94.420 ms (spread  0%)
+  this precision's sequential chunk vs PyTorch fp32, first 7 dims: 2.57e-03 (the floor for the 'ref' column)
+
+  tol   W   R   nfe   eager ms  graph ms  ideal ms   formula  eager/seq  graph/seq err vs seq real vs seq real vs ref
+  1e-01 1   10  10      94.588    93.655    93.411     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    2.6e-03
+  1e-01 2   7   14     100.649    99.889    99.710     0.94x      0.93x      0.94x    4.6e-03    4.9e-03    5.3e-03
+  1e-01 3   6   16     108.159   107.615   107.372     0.79x      0.86x      0.87x    5.0e-03    5.7e-03    6.1e-03
+  1e-01 4   5   19     117.774   117.261   116.853     0.77x      0.79x      0.80x    5.0e-03    5.0e-03    4.3e-03
+  1e-01 5   5   22     130.429   129.709   129.485     0.65x      0.72x      0.72x    4.7e-03    4.5e-03    4.7e-03
+  1e-01 8   5   29     171.101   170.643   170.369     0.41x      0.55x      0.55x    5.1e-03    5.0e-03    4.3e-03
+  1e-01 10  5   32     183.495   182.931   182.558     0.34x      0.51x      0.51x    5.4e-03    5.3e-03    4.6e-03
+  3e-02 1   10  10      94.605    93.665    93.411     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    2.6e-03
+  3e-02 2   8   15     110.130   109.294   109.051     0.82x      0.85x      0.85x    3.5e-03    3.6e-03    2.4e-03
+  3e-02 3   7   19     127.933   127.263   126.978     0.68x      0.73x      0.73x    3.4e-03    3.6e-03    3.3e-03
+  3e-02 4   6   21     132.171   131.576   131.097     0.64x      0.71x      0.71x    3.2e-03    3.8e-03    3.3e-03
+  3e-02 5   6   24     145.281   144.469   144.188     0.54x      0.64x      0.65x    3.1e-03    3.1e-03    2.9e-03
+  3e-02 8   5   33     193.958   193.585   193.252     0.41x      0.48x      0.48x    3.5e-03    3.7e-03    2.9e-03
+  3e-02 10  5   36     206.307   205.835   205.441     0.34x      0.45x      0.45x    3.4e-03    3.6e-03    2.8e-03
+  1e-02 1   10  10      94.609    93.658    93.411     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    2.6e-03
+  1e-02 2   8   16     115.035   114.186   113.954     0.82x      0.81x      0.82x    3.7e-03    3.2e-03    2.5e-03
+  1e-02 3   8   21     142.328   141.566   141.222     0.60x      0.66x      0.66x    3.4e-03    3.4e-03    2.6e-03
+  1e-02 4   7   23     146.419   145.691   145.143     0.55x      0.64x      0.64x    3.2e-03    3.2e-03    3.0e-03
+  1e-02 5   6   27     159.452   158.564   158.295     0.54x      0.59x      0.59x    3.7e-03    2.9e-03    2.5e-03
+  1e-02 8   6   38     222.265   221.692   221.334     0.34x      0.42x      0.42x    3.7e-03    4.0e-03    2.7e-03
+  1e-02 10  6   41     234.600   234.004   233.523     0.29x      0.40x      0.40x    3.8e-03    3.8e-03    2.4e-03
+
+  ideal = sum of the rounds' graph call times (no launch, update or sync cost);
+  formula = d / (R c(W)); eager/seq, graph/seq = speedup over the seq graph baseline.
+
+  warm start from the previous chunk's trajectory (scene unchanged), graph mode, tol 1e-02
+  W   R   nfe   graph ms  spread  graph/seq err vs seq
+  2   6   11      80.729      0%      1.16x    2.8e-03
+  5   3   14      82.053      0%      1.14x    3.0e-03
+  10  2   11      63.930      0%      1.46x    2.5e-03
+  wrote results/phase5/v3a/bench_frame_00_bf16_138977.csv
+
+[3] one eager round, by part (us, median of 7)
+  w        graph     eager    launch      init    update      sync  full round
+  1       9341.1    9440.9      99.8       2.2       2.5      12.4      9457.5
+  2      14244.2   14348.4     104.2       2.1       3.5      11.9     14376.6
+  3      19606.1   19711.2     105.1       2.2       4.5      10.9     19741.8
+  4      24311.6   24458.4     146.8       2.2       5.5       9.9     24539.6
+  5      28810.2   28969.6     159.4       2.2       6.5       8.9     28996.4
+  6      35460.8   35603.0     142.2       2.2       7.5       7.9     35644.6
+  7      40094.8   40260.0     165.2       2.1       8.5       6.9     40304.2
+  8      46061.7   46175.8     114.1       2.2       9.5       6.1     46227.6
+  9      49912.0   50106.2     194.2       2.2      10.5      11.6     50159.7
+  10     54400.1   54574.5     174.5       2.1      11.5      12.1     54642.7
+
+  do the parts add up?  sum of full rounds vs measured Picard (ms)
+  (sum counts an init in every round and leaves out the one std(x_0) per chunk)
+  tol   W          sum   measured     diff
+  1e-01 1       94.575     94.588       0%
+  1e-01 2      100.636    100.649       0%
+  1e-01 3      108.167    108.159      -0%
+  1e-01 4      117.900    117.774      -0%
+  1e-01 5      130.362    130.429       0%
+  1e-01 8      171.213    171.101      -0%
+  1e-01 10     183.561    183.495      -0%
+  3e-02 1       94.575     94.605       0%
+  3e-02 2      110.094    110.130       0%
+  3e-02 3      127.909    127.933       0%
+  3e-02 4      132.277    132.171      -0%
+  3e-02 5      145.185    145.281       0%
+  3e-02 8      194.069    193.958      -0%
+  3e-02 10     206.416    206.307      -0%
+  1e-02 1       94.575     94.609       0%
+  1e-02 2      115.013    115.035       0%
+  1e-02 3      142.285    142.328       0%
+  1e-02 4      146.532    146.419      -0%
+  1e-02 5      159.359    159.452       0%
+  1e-02 8      222.360    222.265      -0%
+  1e-02 10     234.707    234.600      -0%
+===== bench_picard frame_01 bf16 =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+PDVLA_ATTN=v3a -> attention kernel v3a
+data: data/pi0/frame_01 | bf16 | d = 10 | 7 repeats, median reported
+error columns: 'err' = all 32 dims vs this run's sequential chunk; 'real' = first 7 dims vs the sequential chunk; 'ref' = first 7 dims vs PyTorch fp32
+
+[1] one network call, w stacked states (CUDA Graph)
+  w            us   spread     c(w)
+  1        9246.1       0%     1.00
+  2       14113.2       0%     1.53
+  3       19447.0       0%     2.10
+  4       24115.1       0%     2.61
+  5       28595.0       0%     3.09
+  6       35241.0       0%     3.81
+  7       39832.7       0%     4.31
+  8       45762.5       0%     4.95
+  9       49638.6       0%     5.37
+  10      54076.4       0%     5.85
+
+[2] per action chunk (ms, median of 7)
+  seq graph   92.438 ms (spread  0%)   <- baseline of record
+  seq eager   93.446 ms (spread  0%)
+  this precision's sequential chunk vs PyTorch fp32, first 7 dims: 2.45e-03 (the floor for the 'ref' column)
+
+  tol   W   R   nfe   eager ms  graph ms  ideal ms   formula  eager/seq  graph/seq err vs seq real vs seq real vs ref
+  1e-01 1   10  10      93.602    92.688    92.461     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    2.5e-03
+  1e-01 2   7   13      94.834    94.106    93.925     0.94x      0.97x      0.98x    4.5e-03    3.8e-03    3.3e-03
+  1e-01 3   6   16     107.220   106.668   106.481     0.79x      0.86x      0.87x    3.7e-03    5.1e-03    3.7e-03
+  1e-01 4   5   18     111.456   110.926   110.574     0.77x      0.83x      0.83x    4.3e-03    5.3e-03    4.9e-03
+  1e-01 5   5   19     115.354   114.699   114.478     0.65x      0.80x      0.81x    5.6e-03    8.4e-03    7.0e-03
+  1e-01 8   4   26     151.368   150.986   150.805     0.51x      0.61x      0.61x    6.2e-03    8.9e-03    7.5e-03
+  1e-01 10  4   29     163.559   163.185   162.995     0.43x      0.57x      0.57x    5.5e-03    8.1e-03    6.8e-03
+  3e-02 1   10  10      93.631    92.682    92.461     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    2.5e-03
+  3e-02 2   8   15     109.087   108.263   108.039     0.82x      0.85x      0.85x    2.8e-03    3.3e-03    2.7e-03
+  3e-02 3   7   19     126.828   126.153   125.928     0.68x      0.73x      0.73x    2.9e-03    3.0e-03    2.0e-03
+  3e-02 4   6   21     131.067   130.449   130.021     0.64x      0.71x      0.71x    3.3e-03    2.6e-03    2.5e-03
+  3e-02 5   6   23     138.803   137.948   137.739     0.54x      0.67x      0.67x    2.7e-03    3.5e-03    2.1e-03
+  3e-02 8   5   31     180.666   180.204   179.996     0.40x      0.51x      0.51x    2.7e-03    3.0e-03    2.0e-03
+  3e-02 10  5   34     192.865   192.400   192.186     0.34x      0.48x      0.48x    2.5e-03    3.3e-03    2.5e-03
+  1e-02 1   10  10      93.624    92.691    92.461     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    2.5e-03
+  1e-02 2   8   15     109.104   108.247   108.039     0.82x      0.85x      0.85x    2.8e-03    3.3e-03    2.7e-03
+  1e-02 3   7   20     131.726   131.033   130.795     0.68x      0.70x      0.71x    3.2e-03    2.8e-03    2.1e-03
+  1e-02 4   6   22     135.805   135.224   134.689     0.64x      0.68x      0.68x    2.6e-03    2.9e-03    2.6e-03
+  1e-02 5   6   25     148.875   148.010   147.741     0.54x      0.62x      0.62x    2.6e-03    3.6e-03    2.7e-03
+  1e-02 8   5   33     192.645   192.203   191.976     0.40x      0.48x      0.48x    3.1e-03    3.0e-03    2.0e-03
+  1e-02 10  5   37     209.521   209.044   208.834     0.34x      0.44x      0.44x    2.4e-03    2.9e-03    2.4e-03
+
+  ideal = sum of the rounds' graph call times (no launch, update or sync cost);
+  formula = d / (R c(W)); eager/seq, graph/seq = speedup over the seq graph baseline.
+
+  warm start from the previous chunk's trajectory (scene unchanged), graph mode, tol 1e-02
+  W   R   nfe   graph ms  spread  graph/seq err vs seq
+  2   5   10      70.725      0%      1.31x    2.1e-03
+  5   2   10      57.246      0%      1.61x    2.0e-03
+  10  2   11      63.434      0%      1.46x    2.4e-03
+  wrote results/phase5/v3a/bench_frame_01_bf16_138977.csv
+
+[3] one eager round, by part (us, median of 7)
+  w        graph     eager    launch      init    update      sync  full round
+  1       9246.1    9342.4      96.2       2.2       2.5      12.1      9360.3
+  2      14113.2   14216.9     103.7       2.2       3.5      11.8     14245.0
+  3      19447.0   19541.6      94.5       2.2       4.5      10.9     19577.1
+  4      24115.1   24256.7     141.5       2.2       5.5       9.9     24335.0
+  5      28595.0   28750.8     155.8       2.2       6.5       8.9     28784.2
+  6      35241.0   35360.7     119.7       2.2       7.5       7.9     35403.2
+  7      39832.7   39977.3     144.6       2.2       8.5       6.9     40032.8
+  8      45762.5   45869.5     107.0       2.3       9.5       6.0     45916.1
+  9      49638.6   49755.4     116.7       2.2      10.5      12.7     49823.9
+  10     54076.4   54208.6     132.1       2.2      11.4      12.1     54272.5
+
+  do the parts add up?  sum of full rounds vs measured Picard (ms)
+  (sum counts an init in every round and leaves out the one std(x_0) per chunk)
+  tol   W          sum   measured     diff
+  1e-01 1       93.603     93.602      -0%
+  1e-01 2       94.830     94.834       0%
+  1e-01 3      107.246    107.220      -0%
+  1e-01 4      111.585    111.456      -0%
+  1e-01 5      115.290    115.354       0%
+  1e-01 8      151.442    151.368      -0%
+  1e-01 10     163.706    163.559      -0%
+  3e-02 1       93.603     93.631       0%
+  3e-02 2      109.075    109.087       0%
+  3e-02 3      126.823    126.828       0%
+  3e-02 4      131.162    131.067      -0%
+  3e-02 5      138.742    138.803       0%
+  3e-02 8      180.777    180.666      -0%
+  3e-02 10     193.042    192.865      -0%
+  1e-02 1       93.603     93.624       0%
+  1e-02 2      109.075    109.104       0%
+  1e-02 3      131.707    131.726       0%
+  1e-02 4      135.920    135.805      -0%
+  1e-02 5      148.832    148.875       0%
+  1e-02 8      192.728    192.645      -0%
+  1e-02 10     209.751    209.521      -0%
+===== bench_picard frame_02 bf16 =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+PDVLA_ATTN=v3a -> attention kernel v3a
+data: data/pi0/frame_02 | bf16 | d = 10 | 7 repeats, median reported
+error columns: 'err' = all 32 dims vs this run's sequential chunk; 'real' = first 7 dims vs the sequential chunk; 'ref' = first 7 dims vs PyTorch fp32
+
+[1] one network call, w stacked states (CUDA Graph)
+  w            us   spread     c(w)
+  1        9359.2       0%     1.00
+  2       14310.1       0%     1.53
+  3       19371.8       0%     2.07
+  4       23950.9       0%     2.56
+  5       28366.4       0%     3.03
+  6       34720.0       0%     3.71
+  7       39249.9       0%     4.19
+  8       45110.6       0%     4.82
+  9       48909.9       0%     5.23
+  10      53286.3       0%     5.69
+
+[2] per action chunk (ms, median of 7)
+  seq graph   93.573 ms (spread  0%)   <- baseline of record
+  seq eager   94.551 ms (spread  0%)
+  this precision's sequential chunk vs PyTorch fp32, first 7 dims: 5.62e-03 (the floor for the 'ref' column)
+
+  tol   W   R   nfe   eager ms  graph ms  ideal ms   formula  eager/seq  graph/seq err vs seq real vs seq real vs ref
+  1e-01 1   10  10      94.722    93.814    93.592     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    5.6e-03
+  1e-01 2   8   15     110.578   109.707   109.530     0.82x      0.85x      0.85x    2.6e-02    9.5e-02    9.6e-02
+  1e-01 3   7   18     121.438   120.731   120.528     0.69x      0.77x      0.78x    3.3e-02    1.2e-01    1.2e-01
+  1e-01 4   6   20     125.518   124.893   124.535     0.65x      0.75x      0.75x    3.7e-02    1.4e-01    1.4e-01
+  1e-01 5   6   22     133.829   133.028   132.719     0.55x      0.70x      0.70x    3.0e-02    1.1e-01    1.1e-01
+  1e-01 8   6   30     177.908   177.310   177.091     0.35x      0.53x      0.53x    3.1e-02    1.1e-01    1.1e-01
+  1e-01 10  6   33     189.892   189.209   189.066     0.29x      0.49x      0.49x    2.9e-02    1.1e-01    1.1e-01
+  3e-02 1   10  10      94.757    93.822    93.592     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    5.6e-03
+  3e-02 2   8   15     110.616   109.737   109.530     0.82x      0.85x      0.85x    1.3e-02    4.7e-02    4.7e-02
+  3e-02 3   8   21     140.967   140.151   139.900     0.60x      0.66x      0.67x    9.7e-04    3.6e-03    4.3e-03
+  3e-02 4   7   22     140.069   139.263   138.845     0.56x      0.67x      0.67x    6.7e-03    2.5e-02    2.6e-02
+  3e-02 5   6   24     143.261   142.455   142.197     0.55x      0.65x      0.66x    1.5e-02    5.5e-02    5.5e-02
+  3e-02 8   6   34     198.132   197.558   197.380     0.35x      0.47x      0.47x    1.0e-02    3.7e-02    3.8e-02
+  3e-02 10  6   37     210.118   209.478   209.355     0.29x      0.45x      0.45x    1.1e-02    4.0e-02    4.1e-02
+  1e-02 1   10  10      94.747    93.817    93.592     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    5.6e-03
+  1e-02 2   9   17     125.023   124.072   123.840     0.73x      0.75x      0.75x    1.0e-03    3.8e-03    4.1e-03
+  1e-02 3   8   21     140.941   140.149   139.900     0.60x      0.66x      0.67x    1.3e-03    4.9e-03    5.7e-03
+  1e-02 4   7   23     144.685   143.885   143.424     0.56x      0.65x      0.65x    4.0e-03    1.5e-02    1.5e-02
+  1e-02 5   7   27     162.397   161.439   161.086     0.47x      0.58x      0.58x    1.0e-03    3.8e-03    9.4e-03
+  1e-02 8   7   37     218.551   217.860   217.672     0.30x      0.43x      0.43x    2.6e-03    9.5e-03    1.0e-02
+  1e-02 10  7   40     230.535   229.804   229.647     0.25x      0.41x      0.41x    2.7e-03    1.0e-02    1.1e-02
+
+  ideal = sum of the rounds' graph call times (no launch, update or sync cost);
+  formula = d / (R c(W)); eager/seq, graph/seq = speedup over the seq graph baseline.
+
+  warm start from the previous chunk's trajectory (scene unchanged), graph mode, tol 1e-02
+  W   R   nfe   graph ms  spread  graph/seq err vs seq
+  2   5   10      71.678      0%      1.31x    4.0e-04
+  5   2   10      56.774      0%      1.65x    4.9e-04
+  10  1   10      53.332      0%      1.75x    4.5e-04
+  wrote results/phase5/v3a/bench_frame_02_bf16_138977.csv
+
+[3] one eager round, by part (us, median of 7)
+  w        graph     eager    launch      init    update      sync  full round
+  1       9359.2    9451.8      92.6       2.2       2.5      11.9      9472.5
+  2      14310.1   14410.7     100.5       2.3       3.5      11.9     14439.6
+  3      19371.8   19464.9      93.1       2.3       4.5      11.0     19501.2
+  4      23950.9   24084.8     133.8       2.3       5.5      10.0     24168.0
+  5      28366.4   28514.4     148.0       2.3       6.5       9.1     28553.4
+  6      34720.0   34798.6      78.5       2.2       7.5       8.0     34843.7
+  7      39249.9   39326.8      77.0       2.2       8.5       7.0     39397.2
+  8      45110.6   45162.1      51.5       2.3       9.5       6.0     45222.5
+  9      48909.9   48967.9      58.0       2.3      10.5      12.8     49046.6
+  10     53286.3   53349.1      62.8       2.3      11.5      12.2     53431.6
+
+  do the parts add up?  sum of full rounds vs measured Picard (ms)
+  (sum counts an init in every round and leaves out the one std(x_0) per chunk)
+  tol   W          sum   measured     diff
+  1e-01 1       94.725     94.722      -0%
+  1e-01 2      110.550    110.578       0%
+  1e-01 3      121.418    121.438       0%
+  1e-01 4      125.645    125.518      -0%
+  1e-01 5      133.740    133.829       0%
+  1e-01 8      177.922    177.908      -0%
+  1e-01 10     189.955    189.892      -0%
+  3e-02 1       94.725     94.757       0%
+  3e-02 2      110.550    110.616       0%
+  3e-02 3      140.919    140.967       0%
+  3e-02 4      140.085    140.069      -0%
+  3e-02 5      143.187    143.261       0%
+  3e-02 8      198.162    198.132      -0%
+  3e-02 10     210.195    210.118      -0%
+  1e-02 1       94.725     94.747       0%
+  1e-02 2      124.989    125.023       0%
+  1e-02 3      140.919    140.941       0%
+  1e-02 4      144.752    144.685      -0%
+  1e-02 5      162.294    162.397       0%
+  1e-02 8      218.591    218.551      -0%
+  1e-02 10     230.624    230.535      -0%
+===== bench_picard frame_03 bf16 =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+PDVLA_ATTN=v3a -> attention kernel v3a
+data: data/pi0/frame_03 | bf16 | d = 10 | 7 repeats, median reported
+error columns: 'err' = all 32 dims vs this run's sequential chunk; 'real' = first 7 dims vs the sequential chunk; 'ref' = first 7 dims vs PyTorch fp32
+
+[1] one network call, w stacked states (CUDA Graph)
+  w            us   spread     c(w)
+  1        9320.3       0%     1.00
+  2       14216.5       0%     1.53
+  3       19587.8       0%     2.10
+  4       24289.9       0%     2.61
+  5       28813.1       0%     3.09
+  6       35491.9       0%     3.81
+  7       40131.3       0%     4.31
+  8       46091.8       0%     4.95
+  9       50011.4       0%     5.37
+  10      54492.8       0%     5.85
+
+[2] per action chunk (ms, median of 7)
+  seq graph   93.162 ms (spread  0%)   <- baseline of record
+  seq eager   94.172 ms (spread  0%)
+  this precision's sequential chunk vs PyTorch fp32, first 7 dims: 2.02e-03 (the floor for the 'ref' column)
+
+  tol   W   R   nfe   eager ms  graph ms  ideal ms   formula  eager/seq  graph/seq err vs seq real vs seq real vs ref
+  1e-01 1   10  10      94.348    93.401    93.203     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    2.0e-03
+  1e-01 2   8   15     109.877   109.026   108.836     0.82x      0.85x      0.85x    5.8e-03    5.7e-03    5.2e-03
+  1e-01 3   6   17     112.893   112.295   112.155     0.79x      0.83x      0.83x    1.2e-02    2.5e-02    2.4e-02
+  1e-01 4   6   20     127.030   126.446   126.068     0.64x      0.73x      0.74x    9.9e-03    8.0e-03    8.0e-03
+  1e-01 5   6   24     145.123   144.322   144.160     0.54x      0.64x      0.65x    1.1e-02    8.5e-03    8.6e-03
+  1e-01 8   6   32     190.751   190.214   190.036     0.34x      0.49x      0.49x    9.7e-03    8.3e-03    8.6e-03
+  1e-01 10  6   35     203.074   202.456   202.357     0.29x      0.46x      0.46x    9.7e-03    8.8e-03    8.0e-03
+  3e-02 1   10  10      94.372    93.418    93.203     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    2.0e-03
+  3e-02 2   8   15     109.915   109.072   108.836     0.82x      0.85x      0.85x    3.0e-03    3.0e-03    2.6e-03
+  3e-02 3   8   21     142.080   141.276   141.063     0.59x      0.66x      0.66x    3.0e-03    3.7e-03    3.5e-03
+  3e-02 4   7   23     146.221   145.510   144.986     0.55x      0.64x      0.64x    3.4e-03    3.1e-03    2.8e-03
+  3e-02 5   7   27     164.276   163.271   163.079     0.46x      0.57x      0.57x    2.9e-03    3.7e-03    3.9e-03
+  3e-02 8   7   37     222.421   221.763   221.594     0.29x      0.42x      0.42x    3.7e-03    3.9e-03    3.3e-03
+  3e-02 10  7   40     234.700   234.017   233.915     0.24x      0.40x      0.40x    3.3e-03    4.3e-03    3.0e-03
+  1e-02 1   10  10      94.377    93.425    93.203     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    2.0e-03
+  1e-02 2   9   17     124.265   123.324   123.052     0.73x      0.75x      0.76x    2.7e-03    2.9e-03    2.3e-03
+  1e-02 3   8   21     142.108   141.328   141.063     0.59x      0.66x      0.66x    2.9e-03    3.5e-03    2.5e-03
+  1e-02 4   8   27     170.751   169.989   169.276     0.48x      0.55x      0.55x    3.9e-03    3.4e-03    2.4e-03
+  1e-02 5   8   32     193.260   192.121   191.892     0.40x      0.48x      0.48x    3.0e-03    2.5e-03    2.0e-03
+  1e-02 8   8   43     256.023   255.211   255.047     0.25x      0.36x      0.37x    3.2e-03    2.6e-03    2.3e-03
+  1e-02 10  7   45     258.898   258.131   258.047     0.24x      0.36x      0.36x    3.4e-03    3.4e-03    4.1e-03
+
+  ideal = sum of the rounds' graph call times (no launch, update or sync cost);
+  formula = d / (R c(W)); eager/seq, graph/seq = speedup over the seq graph baseline.
+
+  warm start from the previous chunk's trajectory (scene unchanged), graph mode, tol 1e-02
+  W   R   nfe   graph ms  spread  graph/seq err vs seq
+  2   6   11      80.578      0%      1.16x    2.6e-03
+  5   2   10      57.649      0%      1.62x    1.9e-03
+  10  1   10      54.536      0%      1.71x    1.7e-03
+  wrote results/phase5/v3a/bench_frame_03_bf16_138977.csv
+
+[3] one eager round, by part (us, median of 7)
+  w        graph     eager    launch      init    update      sync  full round
+  1       9320.3    9418.2      97.9       2.2       2.5      12.5      9436.6
+  2      14216.5   14322.2     105.7       2.3       3.5      11.9     14352.2
+  3      19587.8   19680.8      93.0       2.3       4.5      10.9     19716.0
+  4      24289.9   24421.9     132.1       2.3       5.5       9.9     24502.8
+  5      28813.1   28941.8     128.8       2.2       6.6       8.9     28971.6
+  6      35491.9   35571.6      79.7       2.3       7.5       8.0     35616.3
+  7      40131.3   40215.3      84.0       2.3       8.5       7.0     40283.4
+  8      46091.8   46140.4      48.6       2.2       9.5       6.1     46201.1
+  9      50011.4   50069.6      58.2       2.3      10.5      12.5     50142.3
+  10     54492.8   54544.7      51.8       2.3      11.4      12.2     54619.7
+
+  do the parts add up?  sum of full rounds vs measured Picard (ms)
+  (sum counts an init in every round and leaves out the one std(x_0) per chunk)
+  tol   W          sum   measured     diff
+  1e-01 1       94.366     94.348      -0%
+  1e-01 2      109.902    109.877      -0%
+  1e-01 3      112.932    112.893      -0%
+  1e-01 4      127.164    127.030      -0%
+  1e-01 5      145.039    145.123       0%
+  1e-01 8      190.810    190.751      -0%
+  1e-01 10     203.170    203.074      -0%
+  3e-02 1       94.366     94.372       0%
+  3e-02 2      109.902    109.915       0%
+  3e-02 3      142.085    142.080      -0%
+  3e-02 4      146.303    146.221      -0%
+  3e-02 5      164.178    164.276       0%
+  3e-02 8      222.511    222.421      -0%
+  3e-02 10     234.871    234.700      -0%
+  1e-02 1       94.366     94.377       0%
+  1e-02 2      124.254    124.265       0%
+  1e-02 3      142.085    142.108       0%
+  1e-02 4      170.806    170.751      -0%
+  1e-02 5      193.150    193.260       0%
+  1e-02 8      256.150    256.023      -0%
+  1e-02 10     259.073    258.898      -0%
+===== bench_picard frame_00 fp32 =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+PDVLA_ATTN=v3a -> attention kernel v3a
+data: data/pi0/frame_00 | fp32 | d = 10 | 7 repeats, median reported
+error columns: 'err' = all 32 dims vs this run's sequential chunk; 'real' = first 7 dims vs the sequential chunk; 'ref' = first 7 dims vs PyTorch fp32
+
+[1] one network call, w stacked states (CUDA Graph)
+  w            us   spread     c(w)
+  1       11975.0       0%     1.00
+  2       18311.7       0%     1.53
+  3       26765.8       0%     2.24
+  4       32677.4       0%     2.73
+  5       37879.1       0%     3.16
+  6       47578.9       0%     3.97
+  7       53820.2       1%     4.49
+  8       62043.6       1%     5.18
+  9       67912.3       1%     5.67
+  10      73527.5       1%     6.14
+
+[2] per action chunk (ms, median of 7)
+  seq graph  119.705 ms (spread  0%)   <- baseline of record
+  seq eager  120.952 ms (spread  0%)
+  this precision's sequential chunk vs PyTorch fp32, first 7 dims: 7.43e-07 (the floor for the 'ref' column)
+
+  tol   W   R   nfe   eager ms  graph ms  ideal ms   formula  eager/seq  graph/seq err vs seq real vs seq real vs ref
+  1e-01 1   10  10     121.152   119.966   119.750     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    7.4e-07
+  1e-01 2   7   14     129.200   128.392   128.182     0.93x      0.93x      0.93x    3.3e-03    4.1e-03    4.1e-03
+  1e-01 3   6   16     146.547   146.043   145.804     0.75x      0.82x      0.82x    3.6e-03    4.6e-03    4.6e-03
+  1e-01 4   5   19     158.191   157.967   157.475     0.73x      0.76x      0.76x    3.8e-03    3.8e-03    3.8e-03
+  1e-01 5   5   22     170.699   170.111   169.828     0.63x      0.70x      0.70x    3.5e-03    3.6e-03    3.6e-03
+  1e-01 8   5   29     228.422   228.068   227.762     0.39x      0.52x      0.52x    4.3e-03    4.9e-03    4.9e-03
+  1e-01 10  5   32     245.706   245.394   245.114     0.33x      0.49x      0.49x    4.3e-03    4.9e-03    4.9e-03
+  3e-02 1   10  10     121.181   119.999   119.750     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    7.4e-07
+  3e-02 2   8   15     141.362   140.449   140.157     0.82x      0.85x      0.85x    6.1e-04    6.8e-04    6.8e-04
+  3e-02 3   7   19     173.484   172.898   172.570     0.64x      0.69x      0.69x    6.4e-04    8.5e-04    8.5e-04
+  3e-02 4   6   21     176.736   176.396   175.787     0.61x      0.68x      0.68x    9.7e-04    1.3e-03    1.3e-03
+  3e-02 5   6   24     191.277   190.631   190.257     0.53x      0.63x      0.63x    9.7e-04    1.3e-03    1.3e-03
+  3e-02 8   5   33     261.081   260.809   260.476     0.39x      0.46x      0.46x    1.1e-03    1.6e-03    1.6e-03
+  3e-02 10  5   36     278.415   278.179   277.828     0.33x      0.43x      0.43x    1.1e-03    1.6e-03    1.6e-03
+  1e-02 1   10  10     121.180   120.001   119.750     1.00x      0.99x      1.00x    0.0e+00    0.0e+00    7.4e-07
+  1e-02 2   8   16     147.705   146.780   146.493     0.82x      0.81x      0.82x    1.1e-04    1.1e-04    1.1e-04
+  1e-02 3   8   21     191.929   191.203   190.882     0.56x      0.62x      0.63x    4.3e-04    4.5e-04    4.6e-04
+  1e-02 4   7   23     194.788   194.354   193.674     0.52x      0.61x      0.62x    4.3e-04    4.1e-04    4.1e-04
+  1e-02 5   6   25     197.279   196.565   196.169     0.53x      0.61x      0.61x    4.6e-04    5.2e-04    5.2e-04
+  1e-02 8   6   36     285.404   284.939   284.603     0.32x      0.42x      0.42x    4.6e-04    5.2e-04    5.2e-04
+  1e-02 10  6   39     302.730   302.348   301.956     0.27x      0.40x      0.40x    4.6e-04    5.2e-04    5.2e-04
+
+  ideal = sum of the rounds' graph call times (no launch, update or sync cost);
+  formula = d / (R c(W)); eager/seq, graph/seq = speedup over the seq graph baseline.
+
+  warm start from the previous chunk's trajectory (scene unchanged), graph mode, tol 1e-02
+  W   R   nfe   graph ms  spread  graph/seq err vs seq
+  2   5   10      91.740      0%      1.30x    5.6e-07
+  5   2   10      75.828      0%      1.58x    7.7e-07
+  10  1   10      73.643      0%      1.63x    7.1e-07
+  wrote results/phase5/v3a/bench_frame_00_fp32_138977.csv
+
+[3] one eager round, by part (us, median of 7)
+  w        graph     eager    launch      init    update      sync  full round
+  1      11975.0   12094.0     119.1       2.3       2.5      12.5     12113.6
+  2      18311.7   18420.5     108.9       2.3       3.5      11.9     18455.2
+  3      26765.8   26851.0      85.2       2.2       4.5      10.9     26883.2
+  4      32677.4   32783.6     106.2       2.2       5.5       9.9     32862.0
+  5      37879.1   38004.9     125.7       2.3       6.6       8.8     38026.7
+  6      47578.9   47658.5      79.7       2.3       7.6       7.9     47695.3
+  7      53820.2   53876.1      55.8       2.3       8.6       6.9     53926.1
+  8      62043.6   62123.3      79.7       2.3       9.5       6.1     62174.1
+  9      67912.3   67987.0      74.8       2.2      10.5      12.6     68050.2
+  10     73527.5   73606.7      79.3       2.3      11.6      12.0     73678.6
+
+  do the parts add up?  sum of full rounds vs measured Picard (ms)
+  (sum counts an init in every round and leaves out the one std(x_0) per chunk)
+  tol   W          sum   measured     diff
+  1e-01 1      121.136    121.152       0%
+  1e-01 2      129.187    129.200       0%
+  1e-01 3      146.530    146.547       0%
+  1e-01 4      158.331    158.191      -0%
+  1e-01 5      170.562    170.699       0%
+  1e-01 8      228.415    228.422       0%
+  1e-01 10     245.795    245.706      -0%
+  3e-02 1      121.136    121.181       0%
+  3e-02 2      141.300    141.362       0%
+  3e-02 3      173.413    173.484       0%
+  3e-02 4      176.787    176.736      -0%
+  3e-02 5      191.104    191.277       0%
+  3e-02 8      261.101    261.081      -0%
+  3e-02 10     278.481    278.415      -0%
+  1e-02 1      121.136    121.180       0%
+  1e-02 2      147.642    147.705       0%
+  1e-02 3      191.868    191.929       0%
+  1e-02 4      194.879    194.788      -0%
+  1e-02 5      197.082    197.279       0%
+  1e-02 8      285.424    285.404      -0%
+  1e-02 10     302.805    302.730      -0%
+node: euler04.engr.wisc.edu  job: 138977

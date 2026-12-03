@@ -35,6 +35,12 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
   R = 5.9 (W = 5) / 3.5 (W = 10) rounds; attention is 40% of the growth. Our tensor-core GEMM
   (`gemm_tc`) is correct and 1.13x cuBLAS at W = 1 in the model, 1.4–2x slower for W ≥ 3. Graphs
   always lower absolute time but raise c(W). Read `docs/phase4/summary.md` Part 1.
+- **Phase 5, pi0 size on real LIBERO data (branch `phase5`): measured, pending review.** Reference model matches
+  LeRobot's pi0 (7.8e-6); all CUDA tests pass at width 1024 / depth 18. The old attention kernel was 73-86% of a call
+  (first result: Picard 0.5-0.9x, no-go). New tensor-core attention (`cuda/kernels/attention_tc.cuh`, `PDVLA_ATTN=tc`,
+  bf16 only): sequential 93 -> 30 ms per chunk, c(5) 3.1 -> 1.7; plain Picard from noise 1.24x at tol 1e-1 (W = 3), ~1.0x
+  at tol 1e-2; warm start best case 2-3x; whole model ~1.03x (PyTorch prefix dominates). Worst-frame error at loose tol
+  is large. Read `docs/phase5/summary.md`; open items `docs/phase5/todo.md`.
 - Open team decisions: GEMM of record (proposal: cuBLAS; Phase 4 c(W) data supports it), main
   precision (proposal: bf16 weights/inputs with fp32 accumulation; 1.55–2.9x faster than fp32 and
   stacks better).

@@ -22,7 +22,7 @@ Simplifications vs. real pi0 (fine for a performance study):
 """
 
 import math
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 
 import torch
 import torch.nn.functional as Fn
@@ -103,6 +103,18 @@ def init_params(cfg: Config, seed: int = 0) -> dict:
     return p
 
 
+def rope_tables(positions, head_dim, base):
+    """cos/sin tables [len(positions), head_dim/2] for the given integer positions.
+
+    Angle for position p and frequency i is p * base^(-i / (HD/2)), computed in float64 and
+    rounded to float32 once, so CUDA and PyTorch use bit-identical values.
+    """
+    pos = torch.as_tensor(positions).to(torch.float64)
+    inv_freq = base ** (-torch.arange(head_dim // 2, dtype=torch.float64) / (head_dim // 2))
+    ang = pos[:, None] * inv_freq[None, :]
+    return ang.cos().float(), ang.sin().float()
+
+
 def make_context(cfg: Config, seed: int = 1) -> dict:
     """Everything the action expert needs besides weights and x_t.
 
@@ -128,10 +140,9 @@ def make_context(cfg: Config, seed: int = 1) -> dict:
     ang = times[:, None] * (2.0 * math.pi / period)[None, :]
     time_emb = torch.cat([ang.sin(), ang.cos()], dim=-1)
 
-    # RoPE: position p, frequency i -> angle p * base^(-i / (HD/2))
-    pos = torch.arange(P, P + H, dtype=f64)
-    inv_freq = cfg.rope_base ** (-torch.arange(HD // 2, dtype=f64) / (HD // 2))
-    rang = pos[:, None] * inv_freq[None, :]
+    # RoPE for the H action tokens at positions P .. P+H-1
+    # (real pi0: P = valid prefix tokens + 1, because the state token sits at position P-1)
+    rope_cos, rope_sin = rope_tables(torch.arange(P, P + H), HD, cfg.rope_base)
 
     return {
         "noise": torch.randn(H, cfg.action_dim, generator=g),
@@ -139,8 +150,8 @@ def make_context(cfg: Config, seed: int = 1) -> dict:
         "prefix_v": torch.randn(L, P, HD, generator=g),
         "times": times.float(),
         "time_emb": time_emb.float(),
-        "rope_cos": rang.cos().float(),
-        "rope_sin": rang.sin().float(),
+        "rope_cos": rope_cos,
+        "rope_sin": rope_sin,
     }
 
 
@@ -207,6 +218,33 @@ def layer(p, ctx, cfg, l, x, rec=_noop):
     rec("mlp_act", hgate)
     x = x + hgate @ p[pre + "w_down"]
     return x
+
+
+def state_token_kv(p, cfg, prefix_k, prefix_v, state, position):
+    """Per-layer K/V of pi0's robot-state token, to be appended to the prefix cache.
+
+    Real pi0 puts one state token in front of the H action tokens. It attends to the valid
+    prefix and to itself only (never to the action tokens), so its hidden state, and therefore
+    its K/V at every layer, do not depend on x_t or t: compute once per observation.
+    The action tokens then attend to [prefix | state token | action tokens], which is exactly
+    what the model already does with a prefix of one more token.
+
+    prefix_k / prefix_v: [L, n_valid, HD] (valid tokens only, already roped); state: [state_dim]
+    (padded to pi0's max_state_dim); position: its RoPE position (= n_valid).
+    Returns (k, v), each [L, 1, HD]; k is roped. Needs p["state_proj.w"] [state_dim, D] and
+    p["state_proj.b"].
+    """
+    cfg1 = replace(cfg, horizon=1)
+    cos, sin = rope_tables([position], cfg.head_dim, cfg.rope_base)
+    ctx = {"rope_cos": cos, "rope_sin": sin, "prefix_k": prefix_k, "prefix_v": prefix_v}
+    x = (state @ p["state_proj.w"] + p["state_proj.b"]).view(1, -1)      # [1, D]
+    ks, vs = [], []
+    for l in range(cfg.depth):
+        got = {}
+        x = layer(p, ctx, cfg1, l, x, lambda name, val, got=got: got.__setitem__(name, val))
+        ks.append(got["k_rope"])
+        vs.append(got["v"])
+    return torch.stack(ks), torch.stack(vs)
 
 
 def forward(p, ctx, cfg, x_t, temb, trace=None):
