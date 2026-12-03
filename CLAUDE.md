@@ -48,12 +48,12 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
 | `cuda/host_data.h` | `Dataset`, `HostTensor`, `compare`: no CUDA includes, shared with the CPU code |
 | `cuda/timing.cuh` | Median-of-repeats timing for reported numbers (`sample_us`, `summarize`) |
 | `cuda/picard_ref.cuh` | Loads `export_picard.py`'s round-by-round PyTorch trajectories for tests |
-| `cuda/kernels/*.cuh` | gemm (naive/tiled/cuBLAS), convert, reduce, rmsnorm, rope, attention (naive, flash, flash2, v3a, v3b), geglu, elementwise, axpy; Phase 3: scan, converge, picard_update (fused) |
-| `cuda/model/model.cuh` | `Model`, `Workspace`, `forward(...)`, `sample_euler(...)`, `CudaGraph` |
+| `cuda/kernels/*.cuh` | gemm (naive/tiled/cuBLAS; Phase 4: `gemm_tc` = own bf16 tensor-core GEMM), convert, reduce, rmsnorm, rope, attention (naive, flash, flash2, v3a, v3b), geglu, elementwise, axpy; Phase 3: scan, converge, picard_update (fused) |
+| `cuda/model/model.cuh` | `Model`, `Workspace`, `forward(...)`, `sample_euler(...)`, `CudaGraph`; `m.gemm_impl` (cuBLAS default / own GEMMs), `forward(..., parts)` for per-kernel timing |
 | `cuda/model/picard.cuh` | `PicardSampler::run(m, ws, xs, {W, tol, init, max_rounds, graphs}, stream)`: eager or graph mode, copy or warm-start init |
-| `cuda/tests/test_*.cu` | One test per step: checks vs PyTorch / CPU double, then timing. `bench_*.cu` are profiler / benchmark drivers (`bench_picard`: Picard vs sequential) |
+| `cuda/tests/test_*.cu` | One test per step: checks vs PyTorch / CPU double, then timing. `bench_*.cu` are profiler / benchmark drivers (`bench_picard`: Picard vs sequential; `bench_cw`: Phase 4 c(W) sweep) |
 | `cpu/picard_cpu.h`, `cpu/test_picard_cpu.cpp` | OpenMP CPU baseline: scan + reduction (serial and OpenMP + SIMD), checks and timing; `make cpu`, `scripts/run_cpu.sh` |
-| `scripts/` | `run_tests.sh` (sbatch), `run_picard_bench.sh` (Phase 3 tests + benchmark), `run_cpu.sh` (OpenMP baseline, no GPU), `check_gpu.sh`, `profile_nsys.sh`, `profile_ncu.sh` + `ncu_summary.py` |
+| `scripts/` | `run_tests.sh` (sbatch), `run_picard_bench.sh` (Phase 3 tests + benchmark), `run_cpu.sh` (OpenMP baseline, no GPU), `run_cpu_gpu.sh` (OpenMP + GPU scan/reduction in one job, CPU placement), `run_cw.sh` (all tests + c(W) sweep), `check_gpu.sh`, `profile_nsys.sh`, `profile_ncu.sh` + `ncu_summary.py` |
 | `docs/phaseN/` | Per-phase summary (for the team) and deep dive (for details) |
 
 ## The model API (for Phase 3)

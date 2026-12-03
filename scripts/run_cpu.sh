@@ -25,6 +25,8 @@ NT=${SLURM_CPUS_PER_TASK:-$(nproc)}
 
 echo "node: $(hostname)"
 lscpu | grep -E "Model name|Socket|Core\(s\) per socket|Thread\(s\) per core|NUMA node\(s\)|L3" || true
+source scripts/cpu_placement.sh
+cpu_placement   # -c counts logical CPUs: shows how many physical cores they are
 g++ --version | head -1
 
 make cpu cpu-vecreport
