@@ -24,12 +24,20 @@ parallel prefix sum), in our own CUDA code, and measure `speedup = d / (R · c(W
   stays ~1.1–1.25x (Phase 2 Result 4). The CUDA sampler implements the default stopping rule
   only (no `confirm` / `err_dims`). Read `docs/phase3/summary.md`. Plan: `PLAN.md`.
 - **Phase 4, OpenMP CPU baseline (branch `phase4`): done.** Scan + reduction on the CPU (`cpu/`),
-  same interface as the GPU kernels, all checks pass on Euler (jobs 135434/135435, `euler01`). At
-  our size (n = 1600) one AVX-512 core (0.5–3 µs) keeps up with one GPU launch (1.7–2.6 µs) and
-  threads do not help; at n = 2^20 the GPU is 3–4.5x faster, OpenMP scales 2.5–11x on 16 cores
-  (memory-bound work stops at ~8), SIMD gives 2–8x per core. Read `docs/phase4/summary.md`.
-- Open team decisions: GEMM of record (proposal: cuBLAS), main precision (proposal: bf16
-  weights/inputs with fp32 accumulation).
+  same interface as the GPU kernels, all checks pass on Euler (`euler01`; whole-node job 138363 is
+  the run of record). At our size (n = 1600) one AVX-512 core (0.5–2.5 µs) keeps up with one GPU
+  launch (2.0–2.7 µs) and more than 4 threads hurt; at n = 2^20 the GPU is 1.65–2.2x faster than all
+  48 cores (the CPU wins only from its 256 MB L3), OpenMP scales 4.7–16x, SMT does not help, SIMD
+  gives 2–8x per core. The first run (job 135434, `-c 16`) was 8 cores × 2 SMT threads, not 16 cores.
+  Read `docs/phase4/summary.md`.
+- **Phase 4, c(W) sweep + own tensor-core GEMM: done** (job 139662, `scripts/run_cw.sh`). bf16 +
+  cuBLAS + graphs: c(W) = 1.13 / 1.68 / 2.83 / 4.29 at W = 2 / 5 / 10 / 16; Picard breaks even at
+  R = 5.9 (W = 5) / 3.5 (W = 10) rounds; attention is 40% of the growth. Our tensor-core GEMM
+  (`gemm_tc`) is correct and 1.13x cuBLAS at W = 1 in the model, 1.4–2x slower for W ≥ 3. Graphs
+  always lower absolute time but raise c(W). Read `docs/phase4/summary.md` Part 1.
+- Open team decisions: GEMM of record (proposal: cuBLAS; Phase 4 c(W) data supports it), main
+  precision (proposal: bf16 weights/inputs with fp32 accumulation; 1.55–2.9x faster than fp32 and
+  stacks better).
 
 ## Layout
 
@@ -82,7 +90,9 @@ python reference/export.py --preset small            # -> data/small/
 # GPU session:
 srun -p instruction -w euler01 --gres=gpu:rtx4000ada:1 -t 20 --pty bash
 bash scripts/check_gpu.sh || exit                   # aborts on the slower SFF card
-# if it aborts, try another node (2026-11-25: -w euler03 / euler04 gave the regular card)
+# if it aborts, try another node (2026-11-25: euler03 / euler04 gave the regular card;
+# 2026-12-03: euler01 and euler03 gave the SFF card). scripts/run_cw.sh picks the regular
+# card itself when the job asks for two GPUs (--gres=gpu:rtx4000ada:2).
 module load nvidia/cuda
 make && ./build/test_forward data/small
 ```

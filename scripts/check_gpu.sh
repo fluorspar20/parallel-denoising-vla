@@ -13,7 +13,9 @@
 # Exit code 0 = OK, 2 = wrong model.
 
 EXPECT_GPU=${EXPECT_GPU-"NVIDIA RTX 4000 Ada Generation"}
-GOT=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
+# Check the GPU CUDA will use: the first of CUDA_VISIBLE_DEVICES when it is set.
+DEV=${CUDA_VISIBLE_DEVICES%%,*}
+GOT=$(nvidia-smi ${DEV:+-i "$DEV"} --query-gpu=name --format=csv,noheader | head -1)
 
 echo "GPU: ${GOT}  (node $(hostname -s))"
 if [[ -n "$EXPECT_GPU" && "$GOT" != "$EXPECT_GPU" ]]; then

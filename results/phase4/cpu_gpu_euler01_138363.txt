@@ -1,0 +1,711 @@
+node: euler01.engr.wisc.edu  job: 138363  2026-12-02T17:03:31-06:00
+Model name:                              AMD EPYC 9254 24-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      24
+Socket(s):                               2
+L3 cache:                                256 MiB (8 instances)
+NUMA node(s):                            2
+cpu placement: CPUs 0-95 = 96 logical CPUs on 48 physical cores (48 cores with both SMT threads); sockets 0,1; NUMA nodes 0,1; SLURM_CPUS_PER_TASK=16
+other jobs on this node: 0
+GPU: NVIDIA RTX 4000 Ada Generation  (node euler01)
+g++ (GCC) 14.3.1 20251022 (Red Hat 14.3.1-4)
+Build cuda_13.0.r13.0/compiler.36260728_0
+g++ -O3 -std=c++17 -march=native -Icuda -Icpu -fopenmp cpu/test_picard_cpu.cpp -o build/cpu/test_picard_cpu 
+g++ -O3 -std=c++17 -march=native -Icuda -Icpu -DPICARD_NO_SIMD -fno-tree-vectorize -fno-tree-slp-vectorize -fopenmp cpu/test_picard_cpu.cpp -o build/cpu/test_picard_cpu_novec 
+g++ -O3 -std=c++17 -march=native -Icuda -Icpu -fopenmp -fopt-info-vec-all -c cpu/test_picard_cpu.cpp -o build/cpu/vecreport.o \
+	2> build/cpu/vec_report.txt
+full report: build/cpu/vec_report.txt; kernel lines: build/cpu/vec_report_kernels.txt
+nvcc -O3 -std=c++17 -arch=sm_89 -lineinfo -Icuda cuda/tests/test_scan.cu -o build/test_scan -lcublas
+nvcc -O3 -std=c++17 -arch=sm_89 -lineinfo -Icuda cuda/tests/test_converge.cu -o build/test_converge -lcublas
+===== A. one thread per physical core: OMP_PLACES=cores, up to 48 threads =====
+----- build/cpu/test_picard_cpu (SIMD on) data/small -----
+
+OPENMP DISPLAY ENVIRONMENT BEGIN
+  _OPENMP = '201511'
+  [host] OMP_DYNAMIC = 'FALSE'
+  [host] OMP_NESTED = 'FALSE'
+  [host] OMP_NUM_THREADS = '48'
+  [host] OMP_SCHEDULE = 'DYNAMIC'
+  [host] OMP_PROC_BIND = 'CLOSE'
+  [host] OMP_PLACES = '{0,48},{1,49},{2,50},{3,51},{4,52},{5,53},{6,54},{7,55},{8,56},{9,57},{10,58},{11,59},{12,60},{13,61},{14,62},{15,63},{16,64},{17,65},{18,66},{19,67},{20,68},{21,69},{22,70},{23,71},{24,72},{25,73},{26,74},{27,75},{28,76},{29,77},{30,78},{31,79},{32,80},{33,81},{34,82},{35,83},{36,84},{37,85},{38,86},{39,87},{40,88},{41,89},{42,90},{43,91},{44,92},{45,93},{46,94},{47,95}'
+  [host] OMP_STACKSIZE = '0'
+  [host] OMP_WAIT_POLICY = 'PASSIVE'
+  [host] OMP_THREAD_LIMIT = '4294967295'
+  [host] OMP_MAX_ACTIVE_LEVELS = '1'
+  [host] OMP_NUM_TEAMS = '0'
+  [host] OMP_TEAMS_THREAD_LIMIT = '0'
+  [all] OMP_CANCELLATION = 'FALSE'
+  [all] OMP_DEFAULT_DEVICE = '0'
+  [all] OMP_MAX_TASK_PRIORITY = '0'
+  [all] OMP_DISPLAY_AFFINITY = 'FALSE'
+  [host] OMP_AFFINITY_FORMAT = 'level %L thread %i affinity %A'
+  [host] OMP_ALLOCATOR = 'omp_default_mem_alloc'
+  [all] OMP_TARGET_OFFLOAD = 'DEFAULT'
+OPENMP DISPLAY ENVIRONMENT END
+OpenMP CPU baseline: max threads 48, SIMD on (build: gcc 14.3.1 20251022 (Red Hat 14.3.1-4))
+data: data/small
+
+[1] scan: rebuild PyTorch's sequential trajectory from its velocities (tol 1e-5)
+  serial x1..x10           max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  omp x1..x10              max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  serial x4..x8            max_abs=4.768e-07  max_rel=1.267e-07  PASS
+  omp x4..x8               max_abs=4.768e-07  max_rel=1.267e-07  PASS
+
+[2] scan vs CPU double on awkward shapes (tol 1e-5); omp vs serial
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=33          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=1600        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=1601        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=2 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=33          max_abs=5.960e-08  max_rel=2.507e-08  PASS
+  omp W=2 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1600        max_abs=1.192e-07  max_rel=2.835e-08  PASS
+  omp W=2 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1601        max_abs=1.192e-07  max_rel=3.295e-08  PASS
+  omp W=2 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=3 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=33          max_abs=5.960e-08  max_rel=2.937e-08  PASS
+  omp W=3 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1600        max_abs=1.192e-07  max_rel=3.423e-08  PASS
+  omp W=3 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1601        max_abs=2.384e-07  max_rel=6.505e-08  PASS
+  omp W=3 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=5 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=33          max_abs=1.192e-07  max_rel=5.292e-08  PASS
+  omp W=5 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1600        max_abs=2.384e-07  max_rel=5.692e-08  PASS
+  omp W=5 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1601        max_abs=2.384e-07  max_rel=6.182e-08  PASS
+  omp W=5 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=10 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=33         max_abs=2.384e-07  max_rel=7.162e-08  PASS
+  omp W=10 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1600       max_abs=2.384e-07  max_rel=5.879e-08  PASS
+  omp W=10 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1601       max_abs=2.384e-07  max_rel=6.159e-08  PASS
+  omp W=10 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1          max_abs=1.192e-07  max_rel=7.938e-08  PASS
+  omp W=16 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=33         max_abs=2.384e-07  max_rel=9.832e-08  PASS
+  omp W=16 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1600       max_abs=2.384e-07  max_rel=6.233e-08  PASS
+  omp W=16 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=1.167e-07  PASS
+  omp W=16 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1          max_abs=5.960e-08  max_rel=9.719e-08  PASS
+  omp W=32 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=33         max_abs=2.384e-07  max_rel=8.274e-08  PASS
+  omp W=32 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1600       max_abs=4.768e-07  max_rel=1.042e-07  PASS
+  omp W=32 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1601       max_abs=3.576e-07  max_rel=9.411e-08  PASS
+  omp W=32 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+
+[3] vector_std vs CPU double (tol 1e-6)
+  serial std(noise)        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=1       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=2       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=4       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=8       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=16      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=32      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=48      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=2               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=1              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=2              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=4              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=8              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=16             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=32             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=48             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=33              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=1             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=2             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=4             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=8             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=16            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=32            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=48            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=1601            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=2           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=4           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=8           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=16          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=32          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=48          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=5000            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=2           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=4           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=8           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=16          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=32          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=48          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[4] step_max_change vs PyTorch Picard, every round (tol 1e-5)
+  serial W=2, 8 rounds     max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=2, 8 rounds        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=5, 6 rounds     max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=5, 6 rounds        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=10, 6 rounds    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=10, 6 rounds       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[5] step_max_change vs CPU double on awkward shapes (tol 1e-6), NaN handling
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1              bitwise equal to serial at every thread count  PASS
+  serial W=1 n=33          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=33             bitwise equal to serial at every thread count  PASS
+  serial W=1 n=1601        max_abs=4.768e-07  max_rel=6.940e-08  PASS
+  omp W=1 n=1601           bitwise equal to serial at every thread count  PASS
+  serial W=3 n=1           max_abs=5.960e-08  max_rel=2.934e-08  PASS
+  omp W=3 n=1              bitwise equal to serial at every thread count  PASS
+  serial W=3 n=33          max_abs=4.768e-07  max_rel=9.373e-08  PASS
+  omp W=3 n=33             bitwise equal to serial at every thread count  PASS
+  serial W=3 n=1601        max_abs=4.768e-07  max_rel=4.789e-08  PASS
+  omp W=3 n=1601           bitwise equal to serial at every thread count  PASS
+  serial W=16 n=1          max_abs=2.384e-07  max_rel=5.138e-08  PASS
+  omp W=16 n=1             bitwise equal to serial at every thread count  PASS
+  serial W=16 n=33         max_abs=4.768e-07  max_rel=7.749e-08  PASS
+  omp W=16 n=33            bitwise equal to serial at every thread count  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=5.105e-08  PASS
+  omp W=16 n=1601          bitwise equal to serial at every thread count  PASS
+  serial NaN in step 1     err = [0, inf, 0]  PASS
+  omp NaN in step 1        err = [0, inf, 0]  PASS
+
+[6] timing (median of 7 repeats)
+                                 serial   omp t=1   omp t=2   omp t=4   omp t=8  omp t=16  omp t=32  omp t=48   (us per call; GB/s at the best)
+  our model, n = H*A = 1600
+  scan W=1 n=1600                  0.98      0.53      0.81      0.81      2.06      3.60      7.82     12.35     36.2 GB/s
+  scan W=2 n=1600                  1.43      0.73      0.88      0.85      2.07      3.63      7.83     12.06     44.0 GB/s
+  scan W=4 n=1600                  2.43      1.06      1.19      1.04      2.22      3.62      7.91     12.23     55.6 GB/s
+  scan W=5 n=1600                  2.90      1.18      1.21      1.02      2.19      3.55      8.05     12.33     69.0 GB/s
+  scan W=8 n=1600                  4.29      1.56      1.53      1.58      2.37      3.71      8.06     12.55     71.2 GB/s
+  scan W=10 n=1600                 5.20      1.85      1.68      2.12      2.70      3.86      8.37     12.71     80.0 GB/s
+  scan W=16 n=1600                 8.01      2.92      2.43      3.35      4.20      4.25      9.43     13.87     86.7 GB/s
+  max_change W=1 n=1600            0.93      0.47      0.80      0.84      3.22      6.63     21.29     33.74     27.4 GB/s
+  max_change W=2 n=1600            1.86      0.58      0.85      0.87      3.18      6.81     20.88     33.42     44.4 GB/s
+  max_change W=5 n=1600            4.64      0.94      1.08      0.96      3.22      6.88     20.99     33.80     67.9 GB/s
+  max_change W=10 n=1600           9.03      1.43      1.30      1.19      3.30      7.18     21.06     33.35    107.9 GB/s
+  max_change W=16 n=1600          14.38      2.04      1.65      1.34      3.34      6.90     20.82     32.62    153.3 GB/s
+  vector_std n=1600                2.41      1.02      1.25      1.28      2.82      5.47     12.47     18.16     12.5 GB/s
+  large n (bandwidth-bound; same sizes as test_scan)
+  scan W=4 n=1048576            2194.86    608.94    318.77    166.74     82.64     49.59     42.53     49.19    887.6 GB/s
+  scan W=16 n=1048576          94665.86   6733.68   3570.40   2140.31   1405.54    685.47    545.81    418.08    331.1 GB/s
+  scan W=32 n=1048576         217969.49  15123.54   8054.76   6252.33   4110.44   2230.19   1682.35   1456.78    187.1 GB/s
+  max_change W=4 n=1048576      2108.31    459.65    233.03    122.63     50.76     36.54     34.86     42.12    962.7 GB/s
+  max_change W=16 n=1048576     9518.45   2758.96   1662.06   1518.91   1045.67    420.76    336.02    293.85    456.8 GB/s
+  max_change W=32 n=1048576    19536.51   5841.16   3783.55   3695.08   2765.07   1412.93   1267.83   1246.38    215.4 GB/s
+
+ALL PASS
+----- build/cpu/test_picard_cpu_novec (scalar) data/small -----
+
+OPENMP DISPLAY ENVIRONMENT BEGIN
+  _OPENMP = '201511'
+  [host] OMP_DYNAMIC = 'FALSE'
+  [host] OMP_NESTED = 'FALSE'
+  [host] OMP_NUM_THREADS = '48'
+  [host] OMP_SCHEDULE = 'DYNAMIC'
+  [host] OMP_PROC_BIND = 'CLOSE'
+  [host] OMP_PLACES = '{0,48},{1,49},{2,50},{3,51},{4,52},{5,53},{6,54},{7,55},{8,56},{9,57},{10,58},{11,59},{12,60},{13,61},{14,62},{15,63},{16,64},{17,65},{18,66},{19,67},{20,68},{21,69},{22,70},{23,71},{24,72},{25,73},{26,74},{27,75},{28,76},{29,77},{30,78},{31,79},{32,80},{33,81},{34,82},{35,83},{36,84},{37,85},{38,86},{39,87},{40,88},{41,89},{42,90},{43,91},{44,92},{45,93},{46,94},{47,95}'
+  [host] OMP_STACKSIZE = '0'
+  [host] OMP_WAIT_POLICY = 'PASSIVE'
+  [host] OMP_THREAD_LIMIT = '4294967295'
+  [host] OMP_MAX_ACTIVE_LEVELS = '1'
+  [host] OMP_NUM_TEAMS = '0'
+  [host] OMP_TEAMS_THREAD_LIMIT = '0'
+  [all] OMP_CANCELLATION = 'FALSE'
+  [all] OMP_DEFAULT_DEVICE = '0'
+  [all] OMP_MAX_TASK_PRIORITY = '0'
+  [all] OMP_DISPLAY_AFFINITY = 'FALSE'
+  [host] OMP_AFFINITY_FORMAT = 'level %L thread %i affinity %A'
+  [host] OMP_ALLOCATOR = 'omp_default_mem_alloc'
+  [all] OMP_TARGET_OFFLOAD = 'DEFAULT'
+OPENMP DISPLAY ENVIRONMENT END
+OpenMP CPU baseline: max threads 48, SIMD off (scalar build) (build: gcc 14.3.1 20251022 (Red Hat 14.3.1-4))
+data: data/small
+
+[1] scan: rebuild PyTorch's sequential trajectory from its velocities (tol 1e-5)
+  serial x1..x10           max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  omp x1..x10              max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  serial x4..x8            max_abs=4.768e-07  max_rel=1.267e-07  PASS
+  omp x4..x8               max_abs=4.768e-07  max_rel=1.267e-07  PASS
+
+[2] scan vs CPU double on awkward shapes (tol 1e-5); omp vs serial
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=33          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=1600        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=1601        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=2 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=33          max_abs=5.960e-08  max_rel=2.507e-08  PASS
+  omp W=2 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1600        max_abs=1.192e-07  max_rel=2.835e-08  PASS
+  omp W=2 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1601        max_abs=1.192e-07  max_rel=3.295e-08  PASS
+  omp W=2 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=3 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=33          max_abs=5.960e-08  max_rel=2.937e-08  PASS
+  omp W=3 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1600        max_abs=1.192e-07  max_rel=3.423e-08  PASS
+  omp W=3 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1601        max_abs=2.384e-07  max_rel=6.505e-08  PASS
+  omp W=3 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=5 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=33          max_abs=1.192e-07  max_rel=5.292e-08  PASS
+  omp W=5 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1600        max_abs=2.384e-07  max_rel=5.692e-08  PASS
+  omp W=5 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1601        max_abs=2.384e-07  max_rel=6.182e-08  PASS
+  omp W=5 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=10 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=33         max_abs=2.384e-07  max_rel=7.162e-08  PASS
+  omp W=10 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1600       max_abs=2.384e-07  max_rel=5.879e-08  PASS
+  omp W=10 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1601       max_abs=2.384e-07  max_rel=6.159e-08  PASS
+  omp W=10 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1          max_abs=1.192e-07  max_rel=7.938e-08  PASS
+  omp W=16 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=33         max_abs=2.384e-07  max_rel=9.832e-08  PASS
+  omp W=16 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1600       max_abs=2.384e-07  max_rel=6.233e-08  PASS
+  omp W=16 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=1.167e-07  PASS
+  omp W=16 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1          max_abs=5.960e-08  max_rel=9.719e-08  PASS
+  omp W=32 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=33         max_abs=2.384e-07  max_rel=8.274e-08  PASS
+  omp W=32 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1600       max_abs=4.768e-07  max_rel=1.042e-07  PASS
+  omp W=32 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1601       max_abs=3.576e-07  max_rel=9.411e-08  PASS
+  omp W=32 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+
+[3] vector_std vs CPU double (tol 1e-6)
+  serial std(noise)        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=1       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=2       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=4       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=8       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=16      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=32      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=48      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=2               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=1              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=2              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=4              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=8              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=16             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=32             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=48             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=33              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=1             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=2             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=4             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=8             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=16            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=32            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=48            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=1601            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=2           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=4           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=8           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=16          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=32          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=48          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=5000            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=2           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=4           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=8           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=16          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=32          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=48          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[4] step_max_change vs PyTorch Picard, every round (tol 1e-5)
+  serial W=2, 8 rounds     max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=2, 8 rounds        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=5, 6 rounds     max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=5, 6 rounds        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=10, 6 rounds    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=10, 6 rounds       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[5] step_max_change vs CPU double on awkward shapes (tol 1e-6), NaN handling
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1              bitwise equal to serial at every thread count  PASS
+  serial W=1 n=33          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=33             bitwise equal to serial at every thread count  PASS
+  serial W=1 n=1601        max_abs=4.768e-07  max_rel=6.940e-08  PASS
+  omp W=1 n=1601           bitwise equal to serial at every thread count  PASS
+  serial W=3 n=1           max_abs=5.960e-08  max_rel=2.934e-08  PASS
+  omp W=3 n=1              bitwise equal to serial at every thread count  PASS
+  serial W=3 n=33          max_abs=4.768e-07  max_rel=9.373e-08  PASS
+  omp W=3 n=33             bitwise equal to serial at every thread count  PASS
+  serial W=3 n=1601        max_abs=4.768e-07  max_rel=4.789e-08  PASS
+  omp W=3 n=1601           bitwise equal to serial at every thread count  PASS
+  serial W=16 n=1          max_abs=2.384e-07  max_rel=5.138e-08  PASS
+  omp W=16 n=1             bitwise equal to serial at every thread count  PASS
+  serial W=16 n=33         max_abs=4.768e-07  max_rel=7.749e-08  PASS
+  omp W=16 n=33            bitwise equal to serial at every thread count  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=5.105e-08  PASS
+  omp W=16 n=1601          bitwise equal to serial at every thread count  PASS
+  serial NaN in step 1     err = [0, inf, 0]  PASS
+  omp NaN in step 1        err = [0, inf, 0]  PASS
+
+[6] timing (median of 7 repeats)
+                                 serial   omp t=1   omp t=2   omp t=4   omp t=8  omp t=16  omp t=32  omp t=48   (us per call; GB/s at the best)
+  our model, n = H*A = 1600
+  scan W=1 n=1600                  1.07      1.19      1.13      0.99      2.26      3.67      7.78     12.01     19.3 GB/s
+  scan W=2 n=1600                  1.61      2.05      1.55      1.18      2.34      3.74      7.98     12.15     27.1 GB/s
+  scan W=4 n=1600                  2.49      3.65      2.97      1.66      2.57      4.26      8.90     12.41     34.7 GB/s
+  scan W=5 n=1600                  2.96      4.44      3.74      2.50      2.90      3.97      8.74     12.80     28.1 GB/s
+  scan W=8 n=1600                  4.34      6.82      6.75      5.32      4.23      4.37      9.12     13.07     25.7 GB/s
+  scan W=10 n=1600                 5.27      8.41      7.82      7.01     13.13      4.98      9.43     13.38     27.0 GB/s
+  scan W=16 n=1600                 8.11     13.22     12.44     10.65     27.97      7.04     11.95     16.45     30.0 GB/s
+  max_change W=1 n=1600            0.98      1.39      1.24      1.08      3.28      6.92     20.96     32.86     13.0 GB/s
+  max_change W=2 n=1600            1.94      2.42      1.76      1.33      3.45      7.02     20.95     32.73     19.2 GB/s
+  max_change W=5 n=1600            4.58      5.54      3.39      2.11      3.80      7.40     21.50     33.35     30.4 GB/s
+  max_change W=10 n=1600           9.40     10.44      5.87      3.40      4.39      7.58     21.51     33.11     37.6 GB/s
+  max_change W=16 n=1600          15.10     16.10      8.78      4.91      5.31      8.12     21.84     33.74     41.7 GB/s
+  vector_std n=1600                2.42      3.10      2.27      1.76      2.94      5.10     12.18     18.63      7.3 GB/s
+  large n (bandwidth-bound; same sizes as test_scan)
+  scan W=4 n=1048576            2206.66   2264.93   1151.19    581.25    306.57    186.84    129.22    115.63    326.5 GB/s
+  scan W=16 n=1048576          92076.01  13737.38   7042.87   3655.14   1904.65   1020.88    704.59    536.18    258.1 GB/s
+  scan W=32 n=1048576         214067.65  31697.05  16269.58   8405.92   4392.55   2661.48   2335.15   2086.86    130.6 GB/s
+  max_change W=4 n=1048576      2299.13   2627.21   1328.65    667.93    333.71    198.25    119.20     99.43    337.5 GB/s
+  max_change W=16 n=1048576     9641.53  13864.04   6997.38   3610.79   1804.33   1022.10    575.51    417.13    321.8 GB/s
+  max_change W=32 n=1048576    19825.75  31583.43  16387.37   8492.32   4755.49   2761.81   2026.86   1912.75    140.3 GB/s
+
+ALL PASS
+===== B. SMT: OMP_PLACES=threads, up to 96 threads =====
+----- build/cpu/test_picard_cpu (SIMD on) data/small -----
+
+OPENMP DISPLAY ENVIRONMENT BEGIN
+  _OPENMP = '201511'
+  [host] OMP_DYNAMIC = 'FALSE'
+  [host] OMP_NESTED = 'FALSE'
+  [host] OMP_NUM_THREADS = '96'
+  [host] OMP_SCHEDULE = 'DYNAMIC'
+  [host] OMP_PROC_BIND = 'CLOSE'
+  [host] OMP_PLACES = '{0},{48},{1},{49},{2},{50},{3},{51},{4},{52},{5},{53},{6},{54},{7},{55},{8},{56},{9},{57},{10},{58},{11},{59},{12},{60},{13},{61},{14},{62},{15},{63},{16},{64},{17},{65},{18},{66},{19},{67},{20},{68},{21},{69},{22},{70},{23},{71},{24},{72},{25},{73},{26},{74},{27},{75},{28},{76},{29},{77},{30},{78},{31},{79},{32},{80},{33},{81},{34},{82},{35},{83},{36},{84},{37},{85},{38},{86},{39},{87},{40},{88},{41},{89},{42},{90},{43},{91},{44},{92},{45},{93},{46},{94},{47},{95}'
+  [host] OMP_STACKSIZE = '0'
+  [host] OMP_WAIT_POLICY = 'PASSIVE'
+  [host] OMP_THREAD_LIMIT = '4294967295'
+  [host] OMP_MAX_ACTIVE_LEVELS = '1'
+  [host] OMP_NUM_TEAMS = '0'
+  [host] OMP_TEAMS_THREAD_LIMIT = '0'
+  [all] OMP_CANCELLATION = 'FALSE'
+  [all] OMP_DEFAULT_DEVICE = '0'
+  [all] OMP_MAX_TASK_PRIORITY = '0'
+  [all] OMP_DISPLAY_AFFINITY = 'FALSE'
+  [host] OMP_AFFINITY_FORMAT = 'level %L thread %i affinity %A'
+  [host] OMP_ALLOCATOR = 'omp_default_mem_alloc'
+  [all] OMP_TARGET_OFFLOAD = 'DEFAULT'
+OPENMP DISPLAY ENVIRONMENT END
+OpenMP CPU baseline: max threads 96, SIMD on (build: gcc 14.3.1 20251022 (Red Hat 14.3.1-4))
+data: data/small
+
+[1] scan: rebuild PyTorch's sequential trajectory from its velocities (tol 1e-5)
+  serial x1..x10           max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  omp x1..x10              max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  serial x4..x8            max_abs=4.768e-07  max_rel=1.267e-07  PASS
+  omp x4..x8               max_abs=4.768e-07  max_rel=1.267e-07  PASS
+
+[2] scan vs CPU double on awkward shapes (tol 1e-5); omp vs serial
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=33          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=1600        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=1 n=1601        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=2 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=33          max_abs=5.960e-08  max_rel=2.507e-08  PASS
+  omp W=2 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1600        max_abs=1.192e-07  max_rel=2.835e-08  PASS
+  omp W=2 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=2 n=1601        max_abs=1.192e-07  max_rel=3.295e-08  PASS
+  omp W=2 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=3 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=33          max_abs=5.960e-08  max_rel=2.937e-08  PASS
+  omp W=3 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1600        max_abs=1.192e-07  max_rel=3.423e-08  PASS
+  omp W=3 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=3 n=1601        max_abs=2.384e-07  max_rel=6.505e-08  PASS
+  omp W=3 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=5 n=1              max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=33          max_abs=1.192e-07  max_rel=5.292e-08  PASS
+  omp W=5 n=33             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1600        max_abs=2.384e-07  max_rel=5.692e-08  PASS
+  omp W=5 n=1600           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=5 n=1601        max_abs=2.384e-07  max_rel=6.182e-08  PASS
+  omp W=5 n=1601           max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=10 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=33         max_abs=2.384e-07  max_rel=7.162e-08  PASS
+  omp W=10 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1600       max_abs=2.384e-07  max_rel=5.879e-08  PASS
+  omp W=10 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=10 n=1601       max_abs=2.384e-07  max_rel=6.159e-08  PASS
+  omp W=10 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1          max_abs=1.192e-07  max_rel=7.938e-08  PASS
+  omp W=16 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=33         max_abs=2.384e-07  max_rel=9.832e-08  PASS
+  omp W=16 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1600       max_abs=2.384e-07  max_rel=6.233e-08  PASS
+  omp W=16 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=1.167e-07  PASS
+  omp W=16 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1          max_abs=5.960e-08  max_rel=9.719e-08  PASS
+  omp W=32 n=1             max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=33         max_abs=2.384e-07  max_rel=8.274e-08  PASS
+  omp W=32 n=33            max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1600       max_abs=4.768e-07  max_rel=1.042e-07  PASS
+  omp W=32 n=1600          max_rel vs serial = 0.000e+00 at every thread count  PASS
+  serial W=32 n=1601       max_abs=3.576e-07  max_rel=9.411e-08  PASS
+  omp W=32 n=1601          max_rel vs serial = 0.000e+00 at every thread count  PASS
+
+[3] vector_std vs CPU double (tol 1e-6)
+  serial std(noise)        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=1       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=2       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=4       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=8       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=16      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=32      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=64      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp std(noise) t=96      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=2               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=1              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=2              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=4              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=8              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=16             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=32             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=64             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=2 t=96             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=33              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=1             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=2             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=4             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=8             max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=16            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=32            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=64            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=33 t=96            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=1601            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=2           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=4           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=8           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=16          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=32          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=64          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=1601 t=96          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial n=5000            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=2           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=4           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=8           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=16          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=32          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=64          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp n=5000 t=96          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[4] step_max_change vs PyTorch Picard, every round (tol 1e-5)
+  serial W=2, 8 rounds     max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=2, 8 rounds        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=5, 6 rounds     max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=5, 6 rounds        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=10, 6 rounds    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=10, 6 rounds       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[5] step_max_change vs CPU double on awkward shapes (tol 1e-6), NaN handling
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=1              bitwise equal to serial at every thread count  PASS
+  serial W=1 n=33          max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  omp W=1 n=33             bitwise equal to serial at every thread count  PASS
+  serial W=1 n=1601        max_abs=4.768e-07  max_rel=6.940e-08  PASS
+  omp W=1 n=1601           bitwise equal to serial at every thread count  PASS
+  serial W=3 n=1           max_abs=5.960e-08  max_rel=2.934e-08  PASS
+  omp W=3 n=1              bitwise equal to serial at every thread count  PASS
+  serial W=3 n=33          max_abs=4.768e-07  max_rel=9.373e-08  PASS
+  omp W=3 n=33             bitwise equal to serial at every thread count  PASS
+  serial W=3 n=1601        max_abs=4.768e-07  max_rel=4.789e-08  PASS
+  omp W=3 n=1601           bitwise equal to serial at every thread count  PASS
+  serial W=16 n=1          max_abs=2.384e-07  max_rel=5.138e-08  PASS
+  omp W=16 n=1             bitwise equal to serial at every thread count  PASS
+  serial W=16 n=33         max_abs=4.768e-07  max_rel=7.749e-08  PASS
+  omp W=16 n=33            bitwise equal to serial at every thread count  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=5.105e-08  PASS
+  omp W=16 n=1601          bitwise equal to serial at every thread count  PASS
+  serial NaN in step 1     err = [0, inf, 0]  PASS
+  omp NaN in step 1        err = [0, inf, 0]  PASS
+
+[6] timing (median of 7 repeats)
+                                 serial   omp t=1   omp t=2   omp t=4   omp t=8  omp t=16  omp t=32  omp t=64  omp t=96   (us per call; GB/s at the best)
+  our model, n = H*A = 1600
+  scan W=1 n=1600                  0.98      0.54      0.76      0.88      1.02      2.99      5.75     14.99     26.93     35.7 GB/s
+  scan W=2 n=1600                  1.50      0.71      0.94      0.99      1.08      3.09      6.33     15.06     26.49     44.8 GB/s
+  scan W=4 n=1600                  2.43      1.15      1.20      1.18      1.18      2.90      5.88     14.56     27.36     50.0 GB/s
+  scan W=5 n=1600                  2.89      1.12      1.33      1.25      1.20      3.06      5.89     15.75     26.81     62.8 GB/s
+  scan W=8 n=1600                  4.28      1.52      1.78      1.53      1.58      3.51      6.92     16.79     30.82     71.7 GB/s
+  scan W=10 n=1600                 5.20      1.86      2.04      1.71      1.89      4.34      7.74     17.89     32.67     78.4 GB/s
+  scan W=16 n=1600                 7.99      2.76      2.92      2.94      3.25      9.08      9.31     21.39     37.15     76.5 GB/s
+  max_change W=1 n=1600            0.94      0.46      0.70      0.92      1.51      5.94     16.66     55.75     98.48     27.8 GB/s
+  max_change W=2 n=1600            1.86      0.55      0.77      0.96      1.52      5.84     15.92     58.17     99.97     46.8 GB/s
+  max_change W=5 n=1600            4.62      0.94      1.12      1.11      1.62      5.75     16.32     57.39     95.47     68.0 GB/s
+  max_change W=10 n=1600           9.00      1.43      1.55      1.36      1.83      5.89     16.37     57.13    100.88     94.0 GB/s
+  max_change W=16 n=1600          14.38      2.01      2.16      1.68      2.08      6.08     16.58     56.85     97.90    122.2 GB/s
+  vector_std n=1600                2.41      1.02      1.21      1.29      1.68      4.34      9.53     24.67     40.52     12.6 GB/s
+  large n (bandwidth-bound; same sizes as test_scan)
+  scan W=4 n=1048576            2201.36    671.51    604.12    328.25    165.72     81.07     50.74     45.31     68.72    833.2 GB/s
+  scan W=16 n=1048576          93957.89   6755.72   5239.64   2796.50   2133.18   1510.06    792.73    629.43    471.40    293.6 GB/s
+  scan W=32 n=1048576         217888.68  15116.94  11169.65   6043.50   5837.95   3693.16   2123.15   1765.69   1541.01    176.9 GB/s
+  max_change W=4 n=1048576      2115.84    453.75    373.93    194.51     98.43     47.82     38.87     71.02    105.86    863.3 GB/s
+  max_change W=16 n=1048576     9475.61   2755.97   2529.15   1536.66   1511.05   1044.95    438.32    378.10    342.17    392.3 GB/s
+  max_change W=32 n=1048576    19500.19   5838.11   5287.52   3654.93   3678.01   2776.43   1444.27   1307.23   1195.10    224.6 GB/s
+
+ALL PASS
+===== C. GPU (CPU runs finished first) =====
+----- build/test_scan data/small -----
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] rebuild PyTorch's sequential trajectory from its velocities (tol 1e-5)
+  serial x1..x10           max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  hillis-steele x1..x10    max_abs=7.153e-07  max_rel=1.822e-07  PASS
+  serial x4..x8            max_abs=4.768e-07  max_rel=1.267e-07  PASS
+  hillis-steele x4..x8     max_abs=4.768e-07  max_rel=1.267e-07  PASS
+
+[2] vs CPU double on awkward shapes (tol 1e-5)
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  hillis-steele W=1 n=1    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=1 n=33          max_abs=2.980e-08  max_rel=8.915e-09  PASS
+  hillis-steele W=1 n=33   max_abs=2.980e-08  max_rel=8.915e-09  PASS
+  serial W=1 n=1600        max_abs=2.384e-07  max_rel=7.291e-08  PASS
+  hillis-steele W=1 n=1600 max_abs=2.384e-07  max_rel=7.291e-08  PASS
+  serial W=1 n=1601        max_abs=1.192e-07  max_rel=3.715e-08  PASS
+  hillis-steele W=1 n=1601 max_abs=1.192e-07  max_rel=3.715e-08  PASS
+  serial W=2 n=1           max_abs=7.451e-09  max_rel=3.561e-08  PASS
+  hillis-steele W=2 n=1    max_abs=7.451e-09  max_rel=3.561e-08  PASS
+  serial W=2 n=33          max_abs=5.960e-08  max_rel=2.507e-08  PASS
+  hillis-steele W=2 n=33   max_abs=5.960e-08  max_rel=2.507e-08  PASS
+  serial W=2 n=1600        max_abs=2.384e-07  max_rel=5.671e-08  PASS
+  hillis-steele W=2 n=1600 max_abs=2.384e-07  max_rel=5.671e-08  PASS
+  serial W=2 n=1601        max_abs=2.384e-07  max_rel=6.590e-08  PASS
+  hillis-steele W=2 n=1601 max_abs=2.384e-07  max_rel=6.590e-08  PASS
+  serial W=3 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  hillis-steele W=3 n=1    max_abs=7.451e-09  max_rel=2.395e-08  PASS
+  serial W=3 n=33          max_abs=1.192e-07  max_rel=5.874e-08  PASS
+  hillis-steele W=3 n=33   max_abs=1.192e-07  max_rel=5.874e-08  PASS
+  serial W=3 n=1600        max_abs=2.384e-07  max_rel=6.846e-08  PASS
+  hillis-steele W=3 n=1600 max_abs=2.384e-07  max_rel=6.846e-08  PASS
+  serial W=3 n=1601        max_abs=2.384e-07  max_rel=6.505e-08  PASS
+  hillis-steele W=3 n=1601 max_abs=2.384e-07  max_rel=6.505e-08  PASS
+  serial W=5 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  hillis-steele W=5 n=1    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=5 n=33          max_abs=1.192e-07  max_rel=5.292e-08  PASS
+  hillis-steele W=5 n=33   max_abs=5.960e-08  max_rel=2.646e-08  PASS
+  serial W=5 n=1600        max_abs=2.384e-07  max_rel=5.692e-08  PASS
+  hillis-steele W=5 n=1600 max_abs=2.384e-07  max_rel=5.692e-08  PASS
+  serial W=5 n=1601        max_abs=2.384e-07  max_rel=6.182e-08  PASS
+  hillis-steele W=5 n=1601 max_abs=2.384e-07  max_rel=6.182e-08  PASS
+  serial W=10 n=1          max_abs=1.192e-07  max_rel=7.309e-08  PASS
+  hillis-steele W=10 n=1   max_abs=1.192e-07  max_rel=7.309e-08  PASS
+  serial W=10 n=33         max_abs=2.384e-07  max_rel=7.162e-08  PASS
+  hillis-steele W=10 n=33  max_abs=2.384e-07  max_rel=7.162e-08  PASS
+  serial W=10 n=1600       max_abs=2.384e-07  max_rel=5.879e-08  PASS
+  hillis-steele W=10 n=1600 max_abs=2.384e-07  max_rel=5.879e-08  PASS
+  serial W=10 n=1601       max_abs=2.384e-07  max_rel=6.159e-08  PASS
+  hillis-steele W=10 n=1601 max_abs=2.384e-07  max_rel=6.159e-08  PASS
+  serial W=16 n=1          max_abs=1.192e-07  max_rel=7.938e-08  PASS
+  hillis-steele W=16 n=1   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=16 n=33         max_abs=2.384e-07  max_rel=9.832e-08  PASS
+  hillis-steele W=16 n=33  max_abs=1.192e-07  max_rel=4.916e-08  PASS
+  serial W=16 n=1600       max_abs=2.384e-07  max_rel=6.233e-08  PASS
+  hillis-steele W=16 n=1600 max_abs=2.384e-07  max_rel=6.233e-08  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=1.167e-07  PASS
+  hillis-steele W=16 n=1601 max_abs=4.768e-07  max_rel=1.167e-07  PASS
+  serial W=32 n=1          max_abs=5.960e-08  max_rel=9.719e-08  PASS
+  hillis-steele W=32 n=1   max_abs=5.960e-08  max_rel=9.719e-08  PASS
+  serial W=32 n=33         max_abs=2.384e-07  max_rel=8.274e-08  PASS
+  hillis-steele W=32 n=33  max_abs=2.384e-07  max_rel=8.274e-08  PASS
+  serial W=32 n=1600       max_abs=4.768e-07  max_rel=1.042e-07  PASS
+  hillis-steele W=32 n=1600 max_abs=4.768e-07  max_rel=1.042e-07  PASS
+  serial W=32 n=1601       max_abs=4.768e-07  max_rel=1.255e-07  PASS
+  hillis-steele W=32 n=1601 max_abs=2.384e-07  max_rel=6.274e-08  PASS
+
+[3] timing (average of 200 launches)
+  our model, n = H*A = 1600 (tiny: launch-bound)
+  W=1   n=1600     serial    1.98 us (   9.7 GB/s)  hillis-steele    1.96 us (   9.8 GB/s)
+  W=2   n=1600     serial    1.96 us (  16.3 GB/s)  hillis-steele    2.03 us (  15.7 GB/s)
+  W=4   n=1600     serial    1.96 us (  29.4 GB/s)  hillis-steele    2.24 us (  25.7 GB/s)
+  W=5   n=1600     serial    1.96 us (  35.9 GB/s)  hillis-steele    2.02 us (  34.9 GB/s)
+  W=8   n=1600     serial    1.96 us (  55.5 GB/s)  hillis-steele    1.99 us (  54.8 GB/s)
+  W=10  n=1600     serial    2.08 us (  64.7 GB/s)  hillis-steele    2.04 us (  66.0 GB/s)
+  W=16  n=1600     serial    1.96 us ( 107.7 GB/s)  hillis-steele    2.18 us (  96.8 GB/s)
+  large n (bandwidth-bound; for comparing the two kernels)
+  W=4   n=1048576  serial   19.12 us (1974.5 GB/s)  hillis-steele   38.00 us ( 993.4 GB/s)
+  W=16  n=1048576  serial  454.08 us ( 304.8 GB/s)  hillis-steele  452.05 us ( 306.2 GB/s)
+  W=32  n=1048576  serial  884.29 us ( 308.3 GB/s)  hillis-steele 1196.15 us ( 227.9 GB/s)
+
+ALL PASS
+----- build/test_converge data/small -----
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] vector_std vs CPU double (tol 1e-6)
+  std(noise)               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  std n=2                  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  std n=33                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  std n=1601               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  std n=5000               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[2] step_max_change vs PyTorch Picard, every round (tol 1e-5)
+  W=2, 8 rounds            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5, 6 rounds            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10, 6 rounds           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[3] vs CPU double on awkward shapes (tol 1e-6), and NaN handling
+  W=1 n=1                  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=33                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1601               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=3 n=1                  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=3 n=33                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=3 n=1601               max_abs=9.537e-07  max_rel=1.142e-07  PASS
+  W=16 n=1                 max_abs=2.384e-07  max_rel=7.391e-08  PASS
+  W=16 n=33                max_abs=4.768e-07  max_rel=8.415e-08  PASS
+  W=16 n=1601              max_abs=9.537e-07  max_rel=1.068e-07  PASS
+  NaN in step 1            err = [0, inf, 0]  PASS
+
+[4] timing at n = 1600 (average of 200 launches)
+  vector_std:                    2.37 us
+  step_max_change W=1            2.67 us
+  step_max_change W=2            2.67 us
+  step_max_change W=5            2.67 us
+  step_max_change W=10           2.67 us
+  step_max_change W=16           2.67 us
+
+ALL PASS
