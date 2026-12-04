@@ -3,7 +3,7 @@
 _2026-12-03. Status: parts A-D done on Euler; a tensor-core attention kernel (`tc`) was added after the profile
 showed attention dominating. Still pending: a re-profile with `tc`, a realistic previous-chunk warm start, 16 frames._
 
-Plan and scope: [plan.md](plan.md). How our reference model was matched to LeRobot's pi0: [model-diff.md](model-diff.md).
+Full report with interpretation: [report.md](report.md). Plan and scope: [plan.md](plan.md). How our reference model was matched to LeRobot's pi0: [model-diff.md](model-diff.md).
 
 ## Result in one paragraph
 
@@ -109,13 +109,13 @@ raise the denoising share. The table mixes a separately timed prefix with our CU
 
 ### Warm start (previous chunk's trajectory given, best case: scene unchanged)
 
-tol 1e-2, graph mode, vs the sequential graph with the same kernel (frames 0 / 1 / 2 of `pdvla-p5-bench-138973.out`; frame 3 not read yet):
+tol 1e-2, graph mode, vs the sequential graph with the same kernel (frames 0 / 1 / 2 / 3 of `pdvla-p5-bench-138973.out`; median over the 4: W = 2 1.41x, W = 5 2.47x, W = 10 3.22x):
 
 | W | tc speedup (R) | err vs seq | v3a (frame 0, old kernel) |
 |---|---|---|---|
-| 2 | 1.39x (6) / 1.42x (6) / 1.66x (5) | 3.3e-3 / 2.5e-3 / 5.7e-4 | 1.16x |
-| 5 | 1.98x (3) / 2.06x (3) / 2.90x (2) | 3.2e-3 / 2.7e-3 / 5.0e-4 | 1.14x |
-| 10 | 3.27x (1) / 3.23x (1) / 3.20x (1) | 1.9e-3 / 2.1e-3 / 4.9e-4 | 1.46x |
+| 2 | 1.39x (6) / 1.42x (6) / 1.66x (5) / 1.38x (6) | 3.3e-3 / 2.5e-3 / 5.7e-4 / 3.2e-3 | 1.16x |
+| 5 | 1.98x (3) / 2.06x (3) / 2.90x (2) / 2.88x (2) | 3.2e-3 / 2.7e-3 / 5.0e-4 / 2.3e-3 | 1.14x |
+| 10 | 3.27x (1) / 3.23x (1) / 3.20x (1) / 2.30x (2) | 1.9e-3 / 2.1e-3 / 4.9e-4 / 2.3e-3 | 1.46x |
 
 This is the **best case**: the initial guess is the same frame's own sequential trajectory, so the answer is already in
 the guess (W = 10, R = 1 is one batched call of 9.2 ms against 30 ms). It is an upper bound, not a prediction. Real

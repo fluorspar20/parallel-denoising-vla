@@ -23,7 +23,7 @@ Done: parts A-E, tc attention, bench on the regular card for tc and v3a, warm st
 7. **Realistic warm start (S3)**: seed frame i from frame i-1's trajectory (not its own). Turns the best case (up to 3x) into a
    defensible number. Needs a change to `bench_picard.cu` + export of consecutive frames. About half a day.
 8. **16 frames** (`sbatch scripts/export_pi0.sh --num-obs 16`, then the bench) to see whether the odd frame is an outlier.
-9. Tune cuBLAS at W = 8 (c(8)=2.99 > c(9)=2.93), frame 3's warm-start rows (not read yet), `err_dims`/`confirm` in CUDA (S2).
+9. Tune cuBLAS at W = 8 (c(8)=2.99 > c(9)=2.93), `err_dims`/`confirm` in CUDA (S2).
 10. Plots: `python reference/summarize_phase5.py --results results/phase5/tc --png`.
 
 ## Reminders

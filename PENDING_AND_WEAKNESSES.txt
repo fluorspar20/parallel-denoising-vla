@@ -1,0 +1,116 @@
+PENDING WORK AND WEAKNESSES FOUND SO FAR
+=======================================
+Project: parallel denoising steps (Picard + prefix sum) for a VLA action expert (CS759)
+Reviewed: branch origin/openmp (superset of phase3), 2026-11-30 / 2026-12-01
+Method: read the code and docs; rebuilt and ran the Phase 4 CPU tests locally
+(Apple M4, clang 17, 8 threads, fresh export.py / export_picard.py data): both the
+SIMD and scalar builds print ALL PASS; the 24 Python tests in reference/test_picard.py pass.
+The CUDA code was NOT run (no local GPU), so GPU claims rest on the team's Euler logs.
+
+
+1. PENDING WORK
+---------------
+
+1.1 Phase 4 remainder (precision, optimisation, cost breakdown)
+  - Full c(W) sweep, W = 1..16: per kernel, with and without CUDA Graphs, own GEMM vs cuBLAS.
+    (Phase 1 covers W = 1..5; Phases 2-3 report some larger W.)
+  - fp16/bf16 weights with fp32 accumulate: the cuBLAS bf16 path exists; an own
+    tensor-core GEMM is "if time" and shows no sign of being started.
+  - Optional: fused attention/norm kernels (no status given in the plan).
+  - Optional: warm start on trained pi0 with consecutive frames and a time-shifted guess.
+  - Optional: full sequential sampler on the CPU (end-to-end CPU latency).
+  - Rerun the CPU benchmark on an idle node (CPU and GPU jobs shared euler01).
+
+1.2 Phase 5 (owner: you): large-model evaluation, report, demo. No results yet.
+  - Make the CUDA model match pi0's Gemma-300M action expert exactly and load real pi0
+    weights. reference/model.py has a "pi0" preset with the right sizes, but documents
+    simplifications (random prefix K/V cache, no robot-state token).
+  - Prefix K/V cache computed by pi0's VLM on the Phase 2 LIBERO data; realistic prefix
+    length (~816 tokens, Phase 1 used 128).
+  - R and c(W) measured inside our own CUDA Picard sampler, from the same model.
+  - Re-run correctness and sweeps at 2-3 model sizes.
+  - Figure: speedup vs tolerance vs action error.
+  - Report expert-only AND whole-model (Amdahl) speedup, batch size 1.
+  - Final plots, README, reproducible sbatch scripts, report, presentation.
+  - Needs: Hugging Face token + PaliGemma license (scripts/setup_pi0_env.sh).
+  - Check GPU memory (pi0 preset ~1.2 GB fp32) and the 45-minute Euler job limit.
+  - Suggested first code task: add err_dims to the CUDA picard_update (see 2.1).
+
+1.3 Team / admin
+  - Course deadline is still "TBD (fill in)" in PLAN.md.
+  - Phases 4 and 5 have no owners or target dates; the Phase 2 row also still says TBD
+    although its main study is done.
+  - Phase 3 is "pending team review".
+  - Open decisions: GEMM of record (proposal: cuBLAS); main precision (proposal: bf16
+    weights/inputs with fp32 accumulation).
+  - origin/main does not contain the commits unique to openmp; merging is still ahead.
+    Phase 3 reached openmp as one squashed "Adding results" commit, not a merge of
+    the phase3 branch, so expect conflicts in PLAN.md / CLAUDE.md when combining.
+
+
+2. WEAKNESSES AND RISKS
+-----------------------
+
+2.1 CUDA sampler lacks the strict-convergence options (code gap)
+  - reference/picard.py has `confirm` and `err_dims`; the CUDA PicardSampler has neither.
+    Phase 2's strictest results (warm start falling to ~1.1-1.25x) cannot be reproduced in CUDA.
+  - On real pi0 only 7 of 32 action dims are real; error on those is often 2-5x larger than
+    the all-dims figure at the same tol. The error scale std(x_0) is also taken over all 32 dims.
+  - picard_update is a single-block kernel: n <= 8192, and its time grows with W
+    (2.5 us at W = 1, 11.5 us at W = 10). Fine at n = 1600; negligible next to a network call.
+
+2.2 Headline results are best cases
+  - The 3.65x warm-start figure needs: re-planning every frame, an unchanged scene, and the
+    same noise on every call. On real pi0 (Phase 2) it fades to ~1.1x at 10 frames.
+    LeRobot re-plans every 50 frames and draws fresh noise each call, where warm start gives nothing.
+    PLAN.md mentions both results, but "up to 3.65x" will be quoted alone.
+  - Plain Picard: 1.28x (tol 1e-1, ~1% action error), 1.07x (tol 1e-2). Verified against
+    results/phase3/small/bench_picard_bf16_*.csv.
+
+2.3 c(W) comes from the small (~30M) preset
+  - Phase 2's speedup predictions use the small preset's c(W). Phase 2 itself says
+    pi0-size heads stack worse, so the real figure at 300M is likely lower still.
+    The likely Phase 5 outcome is modest or no speedup; the report should say so plainly.
+
+2.4 Thin statistics in Phase 2
+  - 16 LIBERO frames (~10 independent samples per Phase 2's own pitfall table);
+    warm-start study: 7-8 cases per gap, one noise seed per run.
+
+2.5 Phase 4 OpenMP results: items to confirm
+  a) "16 cores" is unconfirmed. The job used `-c 16`, and euler01 has 2 threads per core.
+     Slurm usually counts logical CPUs, so this may be 8 physical cores x 2 SMT threads.
+     The summary attributes the flattening at ~8 threads to memory bandwidth; SMT could also
+     explain it. Neither log records CPU affinity.
+     Fix: print `taskset -cp $$` in scripts/run_cpu.sh; rerun with --hint=nomultithread or -c 32.
+  b) CPU vs GPU comparison mixes two timings. GPU time = average of 200 back-to-back launches
+     (throughput); CPU time = per-call latency on cache-resident data. "CPU keeps up with one
+     GPU launch" is looser than it reads; a single launch + sync costs more (Phase 3: ~10 us sync).
+  c) "551 checks, 0 failures on all 16 CUDA tests" (job 135435) has no log in the repo.
+     results/phase4/gpu_scan_converge_euler01_135435.txt covers only test_scan and test_converge
+     (two ALL PASS). Commit the full job output.
+  d) Timing noise: n = 1600 results at 8 and 16 threads jump around (scan W=16: 12.9 us at
+     8 threads vs 4.6 at 4 and 8.8 at 16); CPU and GPU jobs ran together on euler01; the
+     "threads hurt" result depends on the OpenMP wait policy, which was not varied.
+  e) Minor: GPU log reports 40 MiB L2 while docs say ~48 MB; openmp-plan.md still lists
+     "how many cores does an allocation give" as an open question.
+
+2.6 Documentation inconsistencies
+  - CLAUDE.md on openmp still says "best-case Picard ceiling 2.6-2.9x"; Phase 2 corrected this
+    to ~1.6-1.9x, and a phase3 commit (0447bbe) retired it, but openmp lacks that commit.
+  - docs/phase3/summary.md "Open" list still asks for the real chunk-to-chunk change on pi0,
+    which Phase 2 Result 3 already measured. PLAN.md Phase 4 also lists it as "still to measure".
+    Decide whether Phase 2's result is enough.
+  - docs/phase4/summary.md lists the full CPU sampler as "not done"; it is optional per the plan.
+  - Local data/ in the working tree looks like an older export (manifest.json, in.* names)
+    that the current branch's tools do not read; regenerate with reference/export.py.
+
+
+3. VERIFIED OK (for reference)
+------------------------------
+  - Fused picard_update advance rule equals picard.py's s = min(m, e) for confirm = 1.
+  - GraphKey covers everything a captured round depends on; graph mode tested bit-identical to eager.
+  - NaN counts as +inf in GPU kernel, CPU code and tests (broken state never "converges").
+  - step_max_change_omp bit-pattern max is valid; vector_std_omp atomic/barrier is race-free.
+  - Recomputed Phase 4 summary figures match the raw logs: scaling 8.7x / 11x / 4.6x / 2.5x,
+    SIMD gains 8.2x / 4.2x / 5.3x / 2.0x, loop-order 6.7x, GPU/CPU ratios 4.5x / 2.7x / 3.9x,
+    and the best-CPU table at n = 1600.
