@@ -1,0 +1,1313 @@
+0, NVIDIA RTX 4000 Ada Generation
+1, NVIDIA RTX 4000 SFF Ada Generation
+GPU: NVIDIA RTX 4000 Ada Generation  (node euler01)
+Build cuda_13.0.r13.0/compiler.36260728_0
+node: euler01.engr.wisc.edu  job: 139662  2026-12-03T17:52:48-06:00
+make: Nothing to be done for 'all'.
+===== build/test_attention data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] vs PyTorch: layer 0 attention output (tolerance 1e-5)
+  naive attn_out           max_abs=6.557e-07  max_rel=6.125e-07  PASS
+  flash attn_out           max_abs=1.013e-06  max_rel=9.465e-07  PASS
+  flash2 attn_out          max_abs=7.749e-07  max_rel=7.238e-07  PASS
+  v3a attn_out             max_abs=5.960e-07  max_rel=5.568e-07  PASS
+  v3b attn_out             max_abs=4.172e-07  max_rel=3.897e-07  PASS
+
+[2] vs CPU (double): stacked steps must only see their own keys
+  naive W4 H50 NH8 HD64 P128 max_abs=7.153e-07  max_rel=8.430e-07  PASS
+  flash W4 H50 NH8 HD64 P128 max_abs=4.768e-07  max_rel=5.620e-07  PASS
+  flash2 W4 H50 NH8 HD64 P128 max_abs=7.153e-07  max_rel=8.430e-07  PASS
+  v3a W4 H50 NH8 HD64 P128 max_abs=2.533e-07  max_rel=2.986e-07  PASS
+  v3b W4 H50 NH8 HD64 P128 max_abs=6.557e-07  max_rel=7.728e-07  PASS
+  naive W3 H7 NH3 HD40 P5  max_abs=4.172e-07  max_rel=2.798e-07  PASS
+  flash W3 H7 NH3 HD40 P5  max_abs=2.384e-07  max_rel=1.599e-07  PASS
+  flash2 W3 H7 NH3 HD40 P5 max_abs=3.576e-07  max_rel=2.398e-07  PASS
+  v3a W3 H7 NH3 HD40 P5    max_abs=3.576e-07  max_rel=2.398e-07  PASS
+  v3b W3 H7 NH3 HD40 P5    max_abs=3.576e-07  max_rel=2.398e-07  PASS
+  naive W2 H5 NH2 HD16 P8  max_abs=1.490e-07  max_rel=1.514e-07  PASS
+  flash W2 H5 NH2 HD16 P8  max_abs=1.788e-07  max_rel=1.817e-07  PASS
+  flash2 W2 H5 NH2 HD16 P8 max_abs=1.490e-07  max_rel=1.514e-07  PASS
+  v3a W2 H5 NH2 HD16 P8    max_abs=1.788e-07  max_rel=1.817e-07  PASS
+  v3b W2 H5 NH2 HD16 P8    max_abs=1.788e-07  max_rel=1.817e-07  PASS
+  naive W2 H50 NH8 HD256 P816 max_abs=4.619e-07  max_rel=1.348e-06  PASS
+  flash W2 H50 NH8 HD256 P816 max_abs=3.874e-07  max_rel=1.131e-06  PASS
+  flash2 W2 H50 NH8 HD256 P816 max_abs=4.768e-07  max_rel=1.392e-06  PASS
+  v3a W2 H50 NH8 HD256 P816 max_abs=1.863e-07  max_rel=5.436e-07  PASS
+  v3b W2 H50 NH8 HD256 P816 max_abs=1.863e-07  max_rel=5.436e-07  PASS
+  naive W3 H13 NH4 HD32 P20 max_abs=4.172e-07  max_rel=3.270e-07  PASS
+  flash W3 H13 NH4 HD32 P20 max_abs=3.576e-07  max_rel=2.803e-07  PASS
+  flash2 W3 H13 NH4 HD32 P20 max_abs=3.576e-07  max_rel=2.803e-07  PASS
+  v3a W3 H13 NH4 HD32 P20  max_abs=3.576e-07  max_rel=2.803e-07  PASS
+  v3b W3 H13 NH4 HD32 P20  max_abs=2.980e-07  max_rel=2.336e-07  PASS
+  naive W2 H9 NH6 HD64 P10 max_abs=7.153e-07  max_rel=4.308e-07  PASS
+  flash W2 H9 NH6 HD64 P10 max_abs=3.576e-07  max_rel=2.154e-07  PASS
+  flash2 W2 H9 NH6 HD64 P10 max_abs=7.153e-07  max_rel=4.308e-07  PASS
+  v3a W2 H9 NH6 HD64 P10   max_abs=4.768e-07  max_rel=2.872e-07  PASS
+  v3b W2 H9 NH6 HD64 P10   max_abs=7.153e-07  max_rel=4.308e-07  PASS
+  naive W2 H50 NH8 HD128 P64 max_abs=8.941e-07  max_rel=7.715e-07  PASS
+  flash W2 H50 NH8 HD128 P64 max_abs=5.364e-07  max_rel=4.629e-07  PASS
+  flash2 W2 H50 NH8 HD128 P64 max_abs=7.302e-07  max_rel=6.301e-07  PASS
+  v3a W2 H50 NH8 HD128 P64 max_abs=3.576e-07  max_rel=3.086e-07  PASS
+  v3b W2 H50 NH8 HD128 P64 max_abs=7.153e-07  max_rel=6.172e-07  PASS
+
+[3] timing in us (FLOPs = 4 * rows * NH * S * HD); naive skipped
+  splits = key chunks per query (v3a / v3b); c(W) = time at W / time at W=1
+  shape                           flash   flash2      v3a      v3b  splits v3b GF/s    c v3a    c v3b
+  W1 H50 NH8 HD64 P128            42.99    34.10    21.69    15.79     6/6     1154     1.00     1.00
+  W2 H50 NH8 HD64 P128            55.23    45.51    36.15    20.23     3/6     1802     1.67     1.28
+  W4 H50 NH8 HD64 P128            89.52    70.10    63.16    33.50     2/6     2176     2.91     2.12
+  W5 H50 NH8 HD64 P128           105.76    81.69    75.82    42.35     2/6     2152     3.50     2.68
+  W8 H50 NH8 HD64 P128           148.64   118.60   115.91    58.04     1/6     2512     5.34     3.68
+  W16 H50 NH8 HD64 P128          265.99   213.73   210.60    94.97     1/3     3071     9.71     6.01
+  W1 H50 NH8 HD256 P816          501.15   694.87   406.90   400.26     6/-      886     1.00     1.00
+  W4 H50 NH8 HD256 P816         1005.16  1636.66  1522.95  1522.34     2/-      932     3.74     3.80
+  W16 H50 NH8 HD256 P816        3254.23  5707.67  5800.16  5801.51     1/-      978    14.25    14.49
+  (v3b falls back to v3a when HD is not a multiple of 32 or > 128, e.g. pi0)
+
+ALL PASS
+===== build/test_attn_model data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+mixed = v3a for W < 4, v3b from W = 4 (its ceiling flatters Picard)
+
+[1] correctness (fp32 tol 1e-4, bf16 tol 5e-2)
+  fp32 flash2 velocity     max_abs=1.153e-05  max_rel=3.357e-06  PASS
+  fp32 flash2 stacked W=d  max_abs=1.371e-05  max_rel=3.265e-06  PASS
+  fp32 flash2 actions      max_abs=3.934e-06  max_rel=1.002e-06  PASS
+  fp32 v3a velocity        max_abs=1.308e-05  max_rel=3.808e-06  PASS
+  fp32 v3a vs flash2       max_abs=4.709e-06  max_rel=1.371e-06  PASS
+  fp32 v3a stacked W=d     max_abs=1.395e-05  max_rel=3.322e-06  PASS
+  fp32 v3a actions         max_abs=3.934e-06  max_rel=1.002e-06  PASS
+  fp32 v3b velocity        max_abs=1.237e-05  max_rel=3.600e-06  PASS
+  fp32 v3b vs flash2       max_abs=5.007e-06  max_rel=1.457e-06  PASS
+  fp32 v3b stacked W=d     max_abs=1.442e-05  max_rel=3.436e-06  PASS
+  fp32 v3b actions         max_abs=4.053e-06  max_rel=1.033e-06  PASS
+  fp32 mixed velocity      max_abs=1.308e-05  max_rel=3.808e-06  PASS
+  fp32 mixed vs flash2     max_abs=4.709e-06  max_rel=1.371e-06  PASS
+  fp32 mixed stacked W=d   max_abs=1.442e-05  max_rel=3.436e-06  PASS
+  fp32 mixed actions       max_abs=3.934e-06  max_rel=1.002e-06  PASS
+  bf16 flash2 velocity     max_abs=3.866e-02  max_rel=1.125e-02  PASS
+  bf16 flash2 stacked W=d  max_abs=4.873e-02  max_rel=1.161e-02  PASS
+  bf16 flash2 actions      max_abs=1.284e-02  max_rel=3.272e-03  PASS
+  bf16 v3a velocity        max_abs=3.360e-02  max_rel=9.779e-03  PASS
+  bf16 v3a vs flash2       max_abs=1.932e-02  max_rel=5.624e-03  PASS
+  bf16 v3a stacked W=d     max_abs=4.904e-02  max_rel=1.168e-02  PASS
+  bf16 v3a actions         max_abs=1.427e-02  max_rel=3.635e-03  PASS
+  bf16 v3b velocity        max_abs=3.649e-02  max_rel=1.062e-02  PASS
+  bf16 v3b vs flash2       max_abs=2.029e-02  max_rel=5.905e-03  PASS
+  bf16 v3b stacked W=d     max_abs=4.456e-02  max_rel=1.061e-02  PASS
+  bf16 v3b actions         max_abs=1.683e-02  max_rel=4.289e-03  PASS
+  bf16 mixed velocity      max_abs=3.360e-02  max_rel=9.779e-03  PASS
+  bf16 mixed vs flash2     max_abs=1.932e-02  max_rel=5.624e-03  PASS
+  bf16 mixed stacked W=d   max_abs=4.456e-02  max_rel=1.061e-02  PASS
+  bf16 mixed actions       max_abs=1.427e-02  max_rel=3.635e-03  PASS
+
+[2] timing with CUDA Graphs
+
+  fp32: one call (W=1) and sampler (10 calls)
+    flash2  one call   970.0 us | sampler   9.48 ms
+    v3a     one call   832.0 us | sampler   8.37 ms
+    v3b     one call   793.9 us | sampler   7.96 ms
+    mixed   one call   833.1 us | sampler   8.38 ms
+
+  fp32: us per call with W stacked steps (ceiling = best-case Picard speedup vs that variant's own W=1)
+  W       flash2       v3a       v3b     mixed ceil flash2  ceil v3a  ceil v3b ceil mixed
+  1        955.8     830.1     792.1     833.7     1.00x     1.00x     1.00x     1.00x  (R=10)
+  2       1252.7    1172.7    1081.4    1227.4     1.53x     1.42x     1.46x     1.36x  (R=5)
+  3       1614.7    1553.6    1433.4    1588.9     1.48x     1.34x     1.38x     1.31x  (R=4)
+  4       2151.4    2082.1    1870.3    1889.8     1.48x     1.33x     1.41x     1.47x  (R=3)
+  5       2413.4    2315.2    2098.3    2138.2     1.98x     1.79x     1.89x     1.95x  (R=2)
+  8       3727.0    3593.4    3167.5    3227.5     1.28x     1.15x     1.25x     1.29x  (R=2)
+  10      4349.9    4337.4    3857.0    3906.3     1.10x     0.96x     1.03x     1.07x  (R=2)
+  16      7199.2    7192.1    6451.9    6473.8     0.66x     0.58x     0.61x     0.64x  (R=2)
+
+  bf16: one call (W=1) and sampler (10 calls)
+    flash2  one call   734.6 us | sampler   6.71 ms
+    v3a     one call   565.0 us | sampler   5.65 ms
+    v3b     one call   524.2 us | sampler   5.25 ms
+    mixed   one call   564.5 us | sampler   5.65 ms
+
+  bf16: us per call with W stacked steps (ceiling = best-case Picard speedup vs that variant's own W=1)
+  W       flash2       v3a       v3b     mixed ceil flash2  ceil v3a  ceil v3b ceil mixed
+  1        670.3     564.5     524.7     564.5     1.00x     1.00x     1.00x     1.00x  (R=10)
+  2        792.5     706.5     594.9     706.8     1.69x     1.60x     1.76x     1.60x  (R=5)
+  3        920.1     855.1     724.0     854.7     1.82x     1.65x     1.81x     1.65x  (R=4)
+  4       1051.1     992.6     781.5     782.0     2.13x     1.90x     2.24x     2.41x  (R=3)
+  5       1186.2    1117.2     883.4     882.9     2.83x     2.53x     2.97x     3.20x  (R=2)
+  8       1717.1    1695.7    1264.1    1274.8     1.95x     1.66x     2.08x     2.21x  (R=2)
+  10      1967.0    1949.0    1426.7    1437.8     1.70x     1.45x     1.84x     1.96x  (R=2)
+  16      3047.2    3034.7    2163.3    2201.7     1.10x     0.93x     1.21x     1.28x  (R=2)
+
+ALL PASS
+===== build/test_axpy data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+Euler steps (tolerance 1e-5 relative):
+  x_1                      max_abs=1.192e-07  max_rel=3.071e-08  PASS
+  x_2                      max_abs=1.192e-07  max_rel=3.087e-08  PASS
+  x_3                      max_abs=2.384e-07  max_rel=6.347e-08  PASS
+  x_4                      max_abs=2.384e-07  max_rel=6.334e-08  PASS
+  x_5                      max_abs=2.384e-07  max_rel=6.506e-08  PASS
+  x_6                      max_abs=4.768e-07  max_rel=1.331e-07  PASS
+  x_7                      max_abs=4.768e-07  max_rel=1.343e-07  PASS
+  x_8                      max_abs=4.768e-07  max_rel=1.301e-07  PASS
+  x_9                      max_abs=4.768e-07  max_rel=1.257e-07  PASS
+  x_10                     max_abs=4.768e-07  max_rel=1.215e-07  PASS
+timing: axpy on 1600 floats = 1.73 us per launch (avg of 1000)
+ALL PASS
+===== build/test_bf16 data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] one bf16 call (step 0) vs fp32 PyTorch, layer by layer (tol 5e-02)
+  embed                    max_abs=2.384e-06  max_rel=1.101e-06  PASS
+  layer0.out               max_abs=1.301e-02  max_rel=3.084e-03  PASS
+  layer1.out               max_abs=2.298e-02  max_rel=4.862e-03  PASS
+  layer2.out               max_abs=3.632e-02  max_rel=6.749e-03  PASS
+  layer3.out               max_abs=4.549e-02  max_rel=7.978e-03  PASS
+  layer4.out               max_abs=5.781e-02  max_rel=9.005e-03  PASS
+  layer5.out               max_abs=6.202e-02  max_rel=8.456e-03  PASS
+  layer6.out               max_abs=8.287e-02  max_rel=1.048e-02  PASS
+  layer7.out               max_abs=8.756e-02  max_rel=9.677e-03  PASS
+  velocity                 max_abs=3.649e-02  max_rel=1.062e-02  PASS
+
+[2] bf16 sampler (10 steps) vs fp32 PyTorch
+  v_0                      max_abs=3.649e-02  max_rel=1.062e-02  PASS
+  v_1                      max_abs=3.401e-02  max_rel=1.047e-02  PASS
+  v_2                      max_abs=3.693e-02  max_rel=8.797e-03  PASS
+  v_3                      max_abs=3.852e-02  max_rel=1.177e-02  PASS
+  v_4                      max_abs=4.098e-02  max_rel=1.256e-02  PASS
+  v_5                      max_abs=3.880e-02  max_rel=9.911e-03  PASS
+  v_6                      max_abs=3.905e-02  max_rel=1.081e-02  PASS
+  v_7                      max_abs=3.758e-02  max_rel=1.007e-02  PASS
+  v_8                      max_abs=4.563e-02  max_rel=1.204e-02  PASS
+  v_9                      max_abs=7.317e-02  max_rel=1.971e-02  PASS
+  actions (x_d)            max_abs=1.683e-02  max_rel=4.289e-03  PASS
+
+[3] batching noise: stacked bf16 call (W=10) on bf16's own x_0..x_9
+    vs the sequential bf16 velocities (fp32 gave ~1e-6 here)
+  stacked vs sequential    max_abs=2.672e-02  max_rel=6.387e-03  PASS
+    (different M -> cuBLAS may pick different kernels/split-K -> different
+     rounding. Picard's stopping tolerance must sit above this.)
+
+[4] timing with CUDA Graphs: fp32 vs bf16
+  fp32: one call   791.9 us (weight-read floor  410 us, 1.93x) | sampler   7.95 ms
+  bf16: one call   527.2 us (weight-read floor  210 us, 2.51x) | sampler   5.24 ms
+  bf16 speedup over fp32: one call 1.50x, sampler 1.52x
+
+  whole network, W stacked steps (graphs)
+  W       fp32 us    bf16 us   c fp32   c bf16    ceil fp32    ceil bf16
+  1         791.4      523.5     1.00     1.00        1.00x        1.00x  (R=10)
+  2        1039.4      613.5     1.31     1.17        1.52x        1.71x  (R=5)
+  3        1335.4      782.4     1.69     1.49        1.48x        1.67x  (R=4)
+  4        1817.6      863.8     2.30     1.65        1.45x        2.02x  (R=3)
+  5        1995.5     1033.2     2.52     1.97        1.98x        2.53x  (R=2)
+  8        3143.5     1413.7     3.97     2.70        1.26x        1.85x  (R=2)
+  10       3779.3     1638.7     4.78     3.13        1.05x        1.60x  (R=2)
+  16       6344.3     2459.3     8.02     4.70        0.62x        1.06x  (R=2)
+  (ceiling = d / (R * c(W)) with the fewest possible rounds R; each precision
+   is compared with its OWN sequential baseline)
+
+ALL PASS
+===== build/test_converge data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] vector_std vs CPU double (tol 1e-6)
+  std(noise)               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  std n=2                  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  std n=33                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  std n=1601               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  std n=5000               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[2] step_max_change vs PyTorch Picard, every round (tol 1e-5)
+  W=2, 8 rounds            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5, 6 rounds            max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10, 6 rounds           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[3] vs CPU double on awkward shapes (tol 1e-6), and NaN handling
+  W=1 n=1                  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=33                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1601               max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=3 n=1                  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=3 n=33                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=3 n=1601               max_abs=9.537e-07  max_rel=1.142e-07  PASS
+  W=16 n=1                 max_abs=2.384e-07  max_rel=7.391e-08  PASS
+  W=16 n=33                max_abs=4.768e-07  max_rel=8.415e-08  PASS
+  W=16 n=1601              max_abs=9.537e-07  max_rel=1.068e-07  PASS
+  NaN in step 1            err = [0, inf, 0]  PASS
+
+[4] timing at n = 1600 (average of 200 launches)
+  vector_std:                    2.39 us
+  step_max_change W=1            2.65 us
+  step_max_change W=2            2.64 us
+  step_max_change W=5            2.64 us
+  step_max_change W=10           2.64 us
+  step_max_change W=16           2.65 us
+
+ALL PASS
+===== build/test_forward data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+model: L=8 D=512 F=2048 NH=8 HD=64 P=128 H=50 A=32 d=10 | weights 117.2 MiB fp32
+
+[1] one call (step 0) vs PyTorch, layer by layer (tol 1e-04)
+  embed                    max_abs=2.384e-06  max_rel=1.101e-06  PASS
+  layer0.out               max_abs=7.629e-06  max_rel=1.809e-06  PASS
+  layer1.out               max_abs=8.106e-06  max_rel=1.715e-06  PASS
+  layer2.out               max_abs=1.341e-05  max_rel=2.492e-06  PASS
+  layer3.out               max_abs=2.050e-05  max_rel=3.596e-06  PASS
+  layer4.out               max_abs=2.253e-05  max_rel=3.510e-06  PASS
+  layer5.out               max_abs=2.372e-05  max_rel=3.234e-06  PASS
+  layer6.out               max_abs=2.575e-05  max_rel=3.257e-06  PASS
+  layer7.out               max_abs=2.974e-05  max_rel=3.287e-06  PASS
+  velocity                 max_abs=1.237e-05  max_rel=3.600e-06  PASS
+
+[2] full Euler sampler, 10 sequential calls (tol 1e-04)
+  v_0                      max_abs=1.237e-05  max_rel=3.600e-06  PASS
+  v_1                      max_abs=1.177e-05  max_rel=3.623e-06  PASS
+  v_2                      max_abs=1.907e-05  max_rel=4.543e-06  PASS
+  v_3                      max_abs=1.347e-05  max_rel=4.117e-06  PASS
+  v_4                      max_abs=1.252e-05  max_rel=3.837e-06  PASS
+  v_5                      max_abs=1.740e-05  max_rel=4.446e-06  PASS
+  v_6                      max_abs=1.472e-05  max_rel=4.075e-06  PASS
+  v_7                      max_abs=1.466e-05  max_rel=3.930e-06  PASS
+  v_8                      max_abs=1.419e-05  max_rel=3.743e-06  PASS
+  v_9                      max_abs=1.407e-05  max_rel=3.790e-06  PASS
+  actions (x_d)            max_abs=4.053e-06  max_rel=1.033e-06  PASS
+
+[3] one STACKED call: W=10 states x_0..x_9 -> all 10 velocities
+  stacked velocities       max_abs=1.442e-05  max_rel=3.436e-06  PASS
+
+[4] timing (fp32, cuBLAS GEMMs, model-default attention, no CUDA Graphs)
+  launches per call: ~82 | reading the weights once at 300 GB/s: >= 410 us
+  one call (W=1):              855.2 us   (2.09x the weight-read floor)
+  full sampler (10 calls):    8581.3 us   = 8.58 ms per action chunk
+
+  whole network, W stacked steps in one call
+  W            us     c(W) Picard ceiling d/(R c)
+  1         855.2     1.00             1.00x (R=10)
+  2        1100.8     1.29             1.55x (R=5)
+  4        1849.3     2.16             1.54x (R=3)
+  8        3138.5     3.67             1.36x (R=2)
+  10       3907.8     4.57             1.09x (R=2)
+  16       6473.2     7.57             0.66x (R=2)
+
+ALL PASS
+===== build/test_fusion data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] correctness (fp32 tol 1e-4, bf16 tol 5e-2)
+  fp32 fused velocity      max_abs=1.237e-05  max_rel=3.600e-06  PASS
+  fp32 fused vs unfused    max_abs=4.232e-06  max_rel=1.232e-06  PASS
+  fp32 fused actions       max_abs=4.053e-06  max_rel=1.033e-06  PASS
+  bf16 fused velocity      max_abs=3.649e-02  max_rel=1.062e-02  PASS
+  bf16 fused vs unfused    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  bf16 fused actions       max_abs=1.683e-02  max_rel=4.289e-03  PASS
+
+[2] timing with CUDA Graphs: unfused (3 GEMMs) vs fused (1 GEMM)
+
+  fp32
+  one call: unfused   879.9 us | fused   790.9 us | saved  89.0 us (10%)
+  sampler:  unfused    8.80 ms | fused    7.94 ms
+  W     unfused us   fused us    c fused   ceil unfused     ceil fused
+  1          886.7      790.7       1.00          1.00x          1.00x  (R=10)
+  2         1126.9     1075.0       1.36          1.57x          1.47x  (R=5)
+  3         1479.3     1433.5       1.81          1.50x          1.38x  (R=4)
+  4         1939.8     1880.2       2.38          1.52x          1.40x  (R=3)
+  5         2160.9     2126.4       2.69          2.05x          1.86x  (R=2)
+  8         3338.4     3192.7       4.04          1.33x          1.24x  (R=2)
+  10        3863.6     3901.1       4.93          1.15x          1.01x  (R=2)
+  16        6589.2     6472.6       8.19          0.67x          0.61x  (R=2)
+
+  bf16
+  one call: unfused   651.9 us | fused   523.0 us | saved 128.9 us (20%)
+  sampler:  unfused    5.94 ms | fused    5.23 ms
+  W     unfused us   fused us    c fused   ceil unfused     ceil fused
+  1          593.4      522.9       1.00          1.00x          1.00x  (R=10)
+  2          683.4      593.7       1.14          1.74x          1.76x  (R=5)
+  3          816.8      723.0       1.38          1.82x          1.81x  (R=4)
+  4          854.8      780.9       1.49          2.31x          2.23x  (R=3)
+  5          955.1      883.0       1.69          3.11x          2.96x  (R=2)
+  8         1338.6     1258.5       2.41          2.22x          2.08x  (R=2)
+  10        1496.1     1423.5       2.72          1.98x          1.84x  (R=2)
+  16        2252.5     2189.1       4.19          1.32x          1.19x  (R=2)
+
+ALL PASS
+===== build/test_geglu data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] vs PyTorch: layer 0 mlp_act = gelu(xn @ w_gate) * (xn @ w_up)  (tol 1e-5)
+  separate mlp_act         max_abs=1.144e-05  max_rel=8.471e-07  PASS
+  fused mlp_act            max_abs=8.583e-06  max_rel=6.353e-07  PASS
+
+[2] kernel vs CPU (double), values ~N(0, 3^2) so tanh saturates
+  separate 1x1             max_abs=1.490e-08  max_rel=1.183e-07  PASS
+  separate 3x1000          max_abs=3.815e-06  max_rel=6.999e-08  PASS
+  fused 5x333              max_abs=1.907e-06  max_rel=3.802e-08  PASS
+  fused 800x2048           max_abs=3.815e-06  max_rel=3.468e-08  PASS
+
+[3a] geglu kernel alone (bytes = read gate + up, write out)
+  rows x F                 us       GB/s
+  50 x 2048              2.36        520
+  800 x 2048            14.02       1403
+  50 x 4096              3.04        807
+  800 x 4096            27.62       1424
+
+[3b] MLP front, fp32 cuBLAS: 2 GEMMs + geglu vs 1 fused GEMM + geglu
+  W         separate us     fused us c(W) fused
+  1               33.71        29.11       1.00
+  2               57.31        46.27       1.59
+  4               96.93        97.17       3.34
+  8              177.29       169.31       5.82
+  16             334.25       331.24      11.38
+
+ALL PASS
+===== build/test_gemm data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1a] vs PyTorch: layer 0 projections  attn_norm @ W (tolerance 1e-5)
+  naive  q                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  tiled  q                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  cublas q                 max_abs=3.219e-06  max_rel=7.864e-07  PASS
+  naive  k                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  tiled  k                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  cublas k                 max_abs=2.384e-06  max_rel=6.771e-07  PASS
+  naive  v                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  tiled  v                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  cublas v                 max_abs=2.503e-06  max_rel=6.076e-07  PASS
+
+[1b] vs CPU (double), awkward shapes MxNxK with bias
+  naive   1x1x1            max_abs=5.960e-08  max_rel=1.143e-07  PASS
+  tiled8  1x1x1            max_abs=5.960e-08  max_rel=1.143e-07  PASS
+  tiled16 1x1x1            max_abs=5.960e-08  max_rel=1.143e-07  PASS
+  tiled32 1x1x1            max_abs=5.960e-08  max_rel=1.143e-07  PASS
+  naive   17x33x129        max_abs=1.335e-05  max_rel=3.305e-07  PASS
+  tiled8  17x33x129        max_abs=1.335e-05  max_rel=3.305e-07  PASS
+  tiled16 17x33x129        max_abs=1.335e-05  max_rel=3.305e-07  PASS
+  tiled32 17x33x129        max_abs=1.335e-05  max_rel=3.305e-07  PASS
+  naive   37x100x75        max_abs=9.537e-06  max_rel=2.785e-07  PASS
+  tiled8  37x100x75        max_abs=9.537e-06  max_rel=2.785e-07  PASS
+  tiled16 37x100x75        max_abs=9.537e-06  max_rel=2.785e-07  PASS
+  tiled32 37x100x75        max_abs=9.537e-06  max_rel=2.785e-07  PASS
+  naive   64x64x64         max_abs=9.537e-06  max_rel=3.177e-07  PASS
+  tiled8  64x64x64         max_abs=9.537e-06  max_rel=3.177e-07  PASS
+  tiled16 64x64x64         max_abs=9.537e-06  max_rel=3.177e-07  PASS
+  tiled32 64x64x64         max_abs=9.537e-06  max_rel=3.177e-07  PASS
+  naive   50x2048x512      max_abs=9.918e-05  max_rel=9.216e-07  PASS
+  tiled8  50x2048x512      max_abs=9.918e-05  max_rel=9.216e-07  PASS
+  tiled16 50x2048x512      max_abs=9.918e-05  max_rel=9.216e-07  PASS
+  tiled32 50x2048x512      max_abs=9.918e-05  max_rel=9.216e-07  PASS
+
+[2] measured DRAM bandwidth (device-to-device copy): 302 GB/s
+
+[3] model GEMMs, M=50 (one step), weights cold in DRAM. Times in us.
+  layer (K x N)             ideal     naive     tiled    cublas   tiled/ideal  cublas/ideal
+  wq, wo   (512x512)          3.5      26.3      21.3       9.5        6.1x        2.7x
+  gate, up (512x2048)        13.9      72.3      66.2      17.9        4.8x        1.3x
+  down     (2048x512)        13.9      92.8      80.1      19.5        5.8x        1.4x
+
+[4] batching W steps: gate/up GEMM (512x2048), M = 50*W
+     W      M   tiled us     c(W)  cublas us     c(W)
+     1     50       66.1     1.00       17.9     1.00
+     2    100      110.2     1.67       28.5     1.60
+     4    200      197.0     2.98       48.8     2.73
+     8    400      372.0     5.63       72.1     4.04
+    16    800      741.3    11.22      135.6     7.59
+
+[5] tile size of our tiled GEMM, weights cold. Times in us (lower is better).
+  shape                             T=8     T=16     T=32
+  wq, wo   M=50  (512x512)         21.7     21.3     27.3
+  gate, up M=50  (512x2048)        73.4     66.3     75.9
+  down     M=50  (2048x512)        82.5     80.1    102.4
+  gate, up M=800 (512x2048)       977.5    739.1    780.5
+
+ALL PASS
+===== build/test_gemm_precision data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] accuracy vs fp32 PyTorch: layer-0 q = attn_norm @ wq
+  fp32 q                   max_abs=3.219e-06  max_rel=7.864e-07  PASS
+  tf32 q                   max_abs=1.256e-03  max_rel=3.068e-04  PASS
+  fp16 q                   max_abs=1.255e-03  max_rel=3.067e-04  PASS
+  bf16 q                   max_abs=9.395e-03  max_rel=2.295e-03  PASS
+
+[2] fp32: gate/up GEMM 512x2048, weights 4 MiB per copy (cold)
+    W     M       us   c(W)  TFLOP/s  wt GB/s  vs fp32 W=1  best speedup
+    1    50     18.1   1.00      5.8      232        1.00x         1.00x
+    2   100     28.5   1.57      7.4      147        1.57x         1.27x
+    4   200     48.7   2.69      8.6       86        2.69x         1.24x
+    8   400     72.0   3.98     11.6       58        3.98x         1.26x
+   16   800    154.9   8.56     10.8       27        8.56x             -
+
+[2] tf32: gate/up GEMM 512x2048, weights 4 MiB per copy (cold)
+    W     M       us   c(W)  TFLOP/s  wt GB/s  vs fp32 W=1  best speedup
+    1    50     16.4   1.00      6.4      256        0.91x         1.00x
+    2   100     16.4   1.00     12.8      256        0.90x         2.00x
+    4   200     23.2   1.42     18.1      181        1.28x         2.35x
+    8   400     45.5   2.77     18.4       92        2.51x         1.80x
+   16   800     65.3   3.98     25.7       64        3.61x             -
+
+[2] fp16: gate/up GEMM 512x2048, weights 2 MiB per copy (cold)
+    W     M       us   c(W)  TFLOP/s  wt GB/s  vs fp32 W=1  best speedup
+    1    50     11.1   1.00      9.5      190        0.61x         1.00x
+    2   100     10.8   0.98     19.4      194        0.60x         2.04x
+    4   200     13.4   1.21     31.3      156        0.74x         2.75x
+    8   400     24.0   2.17     34.9       87        1.33x         2.30x
+   16   800     33.5   3.03     50.1       63        1.85x             -
+
+[2] bf16: gate/up GEMM 512x2048, weights 2 MiB per copy (cold)
+    W     M       us   c(W)  TFLOP/s  wt GB/s  vs fp32 W=1  best speedup
+    1    50     10.8   1.00      9.7      194        0.60x         1.00x
+    2   100     10.1   0.94     20.7      207        0.56x         2.13x
+    4   200     12.0   1.11     35.0      175        0.66x         3.01x
+    8   400     21.3   1.97     39.4       99        1.18x         2.54x
+   16   800     31.4   2.91     53.4       67        1.74x             -
+
+ALL PASS
+===== build/test_gemm_tc data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] correctness vs CPU double and vs cuBLAS (tol 1e-5)
+  qkv M=50 N=640 K=512 b=0 s=8 max_abs=3.815e-06  max_rel=1.191e-07  PASS
+    vs cuBLAS              max_abs=2.098e-05  max_rel=6.549e-07  PASS
+  qkv M=50 N=640 K=512 b=0 s=1 max_abs=2.480e-05  max_rel=7.740e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  qkv M=800 N=640 K=512 b=0 s=1 max_abs=2.480e-05  max_rel=6.588e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  qkv M=800 N=640 K=512 b=0 s=1 max_abs=2.480e-05  max_rel=6.588e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  o_proj M=50 N=512 K=512 b=1 s=8 max_abs=5.722e-06  max_rel=1.832e-07  PASS
+    vs cuBLAS              max_abs=2.098e-05  max_rel=6.716e-07  PASS
+  o_proj M=50 N=512 K=512 b=1 s=1 max_abs=2.289e-05  max_rel=7.327e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  o_proj M=800 N=512 K=512 b=1 s=1 max_abs=3.052e-05  max_rel=8.414e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  o_proj M=800 N=512 K=512 b=1 s=1 max_abs=3.052e-05  max_rel=8.414e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  gate_up M=50 N=4096 K=512 b=0 s=2 max_abs=1.526e-05  max_rel=4.020e-07  PASS
+    vs cuBLAS              max_abs=1.717e-05  max_rel=4.523e-07  PASS
+  gate_up M=50 N=4096 K=512 b=0 s=1 max_abs=2.480e-05  max_rel=6.533e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  gate_up M=800 N=4096 K=512 b=0 s=1 max_abs=3.433e-05  max_rel=8.965e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  gate_up M=800 N=4096 K=512 b=0 s=1 max_abs=3.433e-05  max_rel=8.965e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  down M=50 N=512 K=2048 b=1 s=12 max_abs=1.144e-05  max_rel=1.850e-07  PASS
+    vs cuBLAS              max_abs=3.433e-05  max_rel=5.549e-07  PASS
+  down M=50 N=512 K=2048 b=1 s=1 max_abs=1.869e-04  max_rel=3.021e-06  PASS
+    vs cuBLAS              max_abs=1.640e-04  max_rel=2.651e-06  PASS
+  down M=800 N=512 K=2048 b=1 s=1 max_abs=2.098e-04  max_rel=3.058e-06  PASS
+    vs cuBLAS              max_abs=1.717e-04  max_rel=2.502e-06  PASS
+  down M=800 N=512 K=2048 b=1 s=1 max_abs=2.098e-04  max_rel=3.058e-06  PASS
+    vs cuBLAS              max_abs=1.717e-04  max_rel=2.502e-06  PASS
+  split 3 M=50 N=512 K=512 b=0 s=3 max_abs=9.537e-06  max_rel=3.033e-07  PASS
+    vs cuBLAS              max_abs=1.717e-05  max_rel=5.459e-07  PASS
+  awkward M=1 N=72 K=8 b=0 s=1 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=1 N=72 K=8 b=1 s=1 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=1 N=136 K=72 b=0 s=1 max_abs=4.768e-07  max_rel=7.065e-08  PASS
+    vs cuBLAS              max_abs=9.537e-07  max_rel=1.413e-07  PASS
+  awkward M=1 N=136 K=72 b=1 s=1 max_abs=4.768e-07  max_rel=6.597e-08  PASS
+    vs cuBLAS              max_abs=9.537e-07  max_rel=1.319e-07  PASS
+  awkward M=17 N=72 K=8 b=0 s=1 max_abs=1.192e-07  max_rel=3.350e-08  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=17 N=72 K=8 b=1 s=1 max_abs=1.192e-07  max_rel=3.211e-08  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=17 N=136 K=72 b=0 s=1 max_abs=9.537e-07  max_rel=9.684e-08  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=17 N=136 K=72 b=1 s=1 max_abs=9.537e-07  max_rel=9.036e-08  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=63 N=72 K=8 b=0 s=1 max_abs=4.768e-07  max_rel=1.041e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=63 N=72 K=8 b=1 s=1 max_abs=4.768e-07  max_rel=9.156e-08  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=63 N=136 K=72 b=0 s=1 max_abs=1.431e-06  max_rel=1.345e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=63 N=136 K=72 b=1 s=1 max_abs=1.431e-06  max_rel=1.294e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=65 N=72 K=8 b=0 s=1 max_abs=2.384e-07  max_rel=7.076e-08  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=65 N=72 K=8 b=1 s=1 max_abs=2.384e-07  max_rel=6.263e-08  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=65 N=136 K=72 b=0 s=1 max_abs=1.907e-06  max_rel=1.804e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=65 N=136 K=72 b=1 s=1 max_abs=1.907e-06  max_rel=1.780e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=129 N=72 K=8 b=0 s=1 max_abs=2.384e-07  max_rel=5.442e-08  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=129 N=72 K=8 b=1 s=1 max_abs=2.384e-07  max_rel=5.497e-08  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=129 N=136 K=72 b=0 s=1 max_abs=1.907e-06  max_rel=1.613e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=129 N=136 K=72 b=1 s=1 max_abs=1.907e-06  max_rel=1.488e-07  PASS
+    vs cuBLAS              max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  awkward M=33 N=136 K=520 b=1 s=8 max_abs=3.815e-06  max_rel=1.236e-07  PASS
+    vs cuBLAS              max_abs=1.907e-05  max_rel=6.179e-07  PASS
+
+[2] timing (us per GEMM, weights from DRAM), ours vs cuBLAS bf16, and c(W)
+
+  qkv: N=640 K=512 (weights 0.62 MiB)
+  W    M         own us  cuBLAS us  own/cub   splits  own GB/s  own TF/s   c own
+  1    50          7.94       6.79     1.17        8     105.2      4.13    1.00   c cuBLAS  1.00
+  2    100         8.47       5.25     1.61        5     119.7      7.74    1.07   c cuBLAS  0.77
+  3    150         9.33       5.41     1.72        4     127.8     10.53    1.18   c cuBLAS  0.80
+  4    200        10.31       5.91     1.74        3     133.1     12.72    1.30   c cuBLAS  0.87
+  5    250        10.60       5.96     1.78        3     146.3     15.45    1.34   c cuBLAS  0.88
+  6    300        12.80       7.15     1.79        2     135.3     15.37    1.61   c cuBLAS  1.05
+  7    350        13.39       7.34     1.83        2     142.6     17.13    1.69   c cuBLAS  1.08
+  8    400        13.56       7.51     1.81        2     154.1     19.33    1.71   c cuBLAS  1.11
+  9    450        17.87       7.97     2.24        2     126.9     16.51    2.25   c cuBLAS  1.17
+  10   500        18.57       8.28     2.24        2     131.8     17.64    2.34   c cuBLAS  1.22
+  11   550        19.14       9.19     2.08        2     137.2     18.83    2.41   c cuBLAS  1.35
+  12   600        17.68      11.54     1.53        1     158.7     22.25    2.23   c cuBLAS  1.70
+  13   650        18.25      11.84     1.54        1     163.6     23.34    2.30   c cuBLAS  1.74
+  14   700        18.52      11.85     1.56        1     170.8     24.77    2.33   c cuBLAS  1.75
+  15   750        18.60      11.82     1.57        1     179.8     26.43    2.34   c cuBLAS  1.74
+  16   800        18.60      11.95     1.56        1     189.4     28.18    2.34   c cuBLAS  1.76
+
+  o_proj: N=512 K=512 (weights 0.50 MiB)
+  W    M         own us  cuBLAS us  own/cub   splits  own GB/s  own TF/s   c own
+  1    50          6.04       9.24     0.65        8     129.3      4.34    1.00   c cuBLAS  1.00
+  2    100         6.25       7.41     0.84        6     165.9      8.39    1.03   c cuBLAS  0.80
+  3    150         6.87       7.71     0.89        4     188.2     11.45    1.14   c cuBLAS  0.83
+  4    200         8.24       5.48     1.50        3     188.0     12.73    1.36   c cuBLAS  0.59
+  5    250         8.42       5.68     1.48        3     214.3     15.57    1.40   c cuBLAS  0.61
+  6    300         8.90       6.17     1.44        3     231.5     17.67    1.47   c cuBLAS  0.67
+  7    350         9.68       6.70     1.44        2     239.3     18.96    1.60   c cuBLAS  0.72
+  8    400        11.12       7.45     1.49        2     231.3     18.85    1.84   c cuBLAS  0.81
+  9    450        11.35       7.62     1.49        2     249.3     20.79    1.88   c cuBLAS  0.82
+  10   500        11.44       7.75     1.48        2     269.7     22.92    1.89   c cuBLAS  0.84
+  11   550        11.51       8.17     1.41        2     290.2     25.05    1.91   c cuBLAS  0.88
+  12   600        16.06       8.73     1.84        2     223.9     19.59    2.66   c cuBLAS  0.94
+  13   650        16.25       9.12     1.78        2     237.1     20.97    2.69   c cuBLAS  0.99
+  14   700        16.45       9.38     1.75        2     249.7     22.31    2.73   c cuBLAS  1.01
+  15   750        19.19      16.78     1.14        1     227.4     20.49    3.18   c cuBLAS  1.82
+  16   800        19.79      11.94     1.66        1     233.4     21.19    3.28   c cuBLAS  1.29
+
+  gate_up: N=4096 K=512 (weights 4.00 MiB)
+  W    M         own us  cuBLAS us  own/cub   splits  own GB/s  own TF/s   c own
+  1    50         20.62      15.92     1.29        2     245.6     10.17    1.00   c cuBLAS  1.00
+  2    100        19.59      16.88     1.16        1     303.0     21.41    0.95   c cuBLAS  1.06
+  3    150        30.92      18.59     1.66        1     220.1     20.34    1.50   c cuBLAS  1.17
+  4    200        34.60      22.09     1.57        1     221.8     24.24    1.68   c cuBLAS  1.39
+  5    250        35.62      23.28     1.53        1     239.9     29.43    1.73   c cuBLAS  1.46
+  6    300        43.62      23.03     1.89        1     215.9     28.85    2.12   c cuBLAS  1.45
+  7    350        48.59      24.27     2.00        1     211.7     30.21    2.36   c cuBLAS  1.52
+  8    400        60.67      33.51     1.81        1     183.9     27.65    2.94   c cuBLAS  2.10
+  9    450        65.94      33.50     1.97        1     182.4     28.63    3.20   c cuBLAS  2.10
+  10   500        66.71      34.20     1.95        1     193.4     31.44    3.24   c cuBLAS  2.15
+  11   550        74.05      44.64     1.66        1     185.9     31.15    3.59   c cuBLAS  2.80
+  12   600        85.57      45.13     1.90        1     171.1     29.41    4.15   c cuBLAS  2.83
+  13   650        91.69      46.58     1.97        1     169.2     29.73    4.45   c cuBLAS  2.93
+  14   700        91.91      47.97     1.92        1     178.2     31.94    4.46   c cuBLAS  3.01
+  15   750       101.66      48.09     2.11        1     169.7     30.94    4.93   c cuBLAS  3.02
+  16   800       108.48      58.25     1.86        1     167.0     30.93    5.26   c cuBLAS  3.66
+
+  down: N=512 K=2048 (weights 2.00 MiB)
+  W    M         own us  cuBLAS us  own/cub   splits  own GB/s  own TF/s   c own
+  1    50         12.20      12.41     0.98       12     205.5      8.60    1.00   c cuBLAS  1.00
+  2    100        14.23      13.94     1.02        6     204.9     14.73    1.17   c cuBLAS  1.12
+  3    150        18.04      13.13     1.37        4     184.4     17.44    1.48   c cuBLAS  1.06
+  4    200        20.51      14.51     1.41        3     182.2     20.45    1.68   c cuBLAS  1.17
+  5    250        20.81      15.29     1.36        3     199.2     25.19    1.71   c cuBLAS  1.23
+  6    300        23.29      15.20     1.53        3     195.6     27.01    1.91   c cuBLAS  1.22
+  7    350        28.02      17.22     1.63        2     177.2     26.20    2.30   c cuBLAS  1.39
+  8    400        33.83      20.71     1.63        2     158.8     24.79    2.77   c cuBLAS  1.67
+  9    450        35.17      21.06     1.67        2     164.4     26.83    2.88   c cuBLAS  1.70
+  10   500        35.03      19.45     1.80        2     176.8     29.94    2.87   c cuBLAS  1.57
+  11   550        34.85      21.15     1.65        2     189.5     33.10    2.86   c cuBLAS  1.70
+  12   600        52.43      23.55     2.23        2     133.7     24.00    4.30   c cuBLAS  1.90
+  13   650        52.86      25.21     2.10        2     140.4     25.79    4.33   c cuBLAS  2.03
+  14   700        52.96      25.51     2.08        2     147.9     27.72    4.34   c cuBLAS  2.06
+  15   750        58.12      28.47     2.04        1     141.8     27.06    4.77   c cuBLAS  2.29
+  16   800        66.16      33.24     1.99        1     130.8     25.36    5.43   c cuBLAS  2.68
+
+ALL PASS
+===== build/test_graph data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] one call (W=1) as a graph
+  graph velocity           max_abs=1.237e-05  max_rel=3.600e-06  PASS
+  graph vs eager: max |diff| = 0.000e+00  (bit-identical: same kernels, same order)
+  graph nodes per call: 198  (our estimate counted each cuBLAS call as 1: ~82)
+
+[2] the whole 10-step sampler as ONE graph (tol 1e-04)
+  all velocities           max_abs=1.907e-05  max_rel=4.543e-06  PASS
+  actions (x_d)            max_abs=4.053e-06  max_rel=1.033e-06  PASS
+  graph nodes for the sampler: 2000
+
+[3] timing: eager (one CPU launch per kernel) vs graph (one per replay)
+  one call:      eager    856.1 us | graph    794.0 us | saved   62.1 us (7%)
+  sampler:       eager     8.61 ms | graph     7.97 ms | per action chunk
+
+  whole network, W stacked steps per call (c and ceiling use graph times)
+  W      eager us   graph us     c(W) Picard ceiling d/(R c)
+  1         865.3      796.0     1.00             1.00x (R=10)
+  2        1103.6     1080.9     1.36             1.47x (R=5)
+  4        1872.0     1870.0     2.35             1.42x (R=3)
+  8        3258.3     3224.5     4.05             1.23x (R=2)
+  10       3921.3     3916.2     4.92             1.02x (R=2)
+  16       6497.6     6485.5     8.15             0.61x (R=2)
+
+ALL PASS
+===== build/test_picard data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1-2] vs PyTorch Picard, round by round (err 1e-3, states 1e-4)
+  W=2 windows              R=8: (0,2) (1,3) (2,4) (3,5) (5,7) (6,8) (7,9) (8,10)  PASS
+  W=2 advance              matches the next window every round  PASS
+  W=2 err_k, all rounds    max_abs=8.047e-07  max_rel=1.410e-06  PASS
+  W=2 xs after each round  max_abs=4.113e-06  max_rel=1.042e-06  PASS
+  W=2 final xs             max_abs=4.053e-06  max_rel=1.027e-06  PASS
+  W=2 vs sequential        max_rel=5.729e-04  (reported only: the price of stopping at tol=1e-02)
+  W=5 windows              R=6: (0,5) (1,6) (2,7) (3,8) (5,10) (8,10)  PASS
+  W=5 advance              matches the next window every round  PASS
+  W=5 err_k, all rounds    max_abs=1.311e-06  max_rel=1.358e-06  PASS
+  W=5 xs after each round  max_abs=4.411e-06  max_rel=1.117e-06  PASS
+  W=5 final xs             max_abs=4.411e-06  max_rel=1.118e-06  PASS
+  W=5 vs sequential        max_rel=6.227e-04  (reported only: the price of stopping at tol=1e-02)
+  W=10 windows             R=6: (0,10) (1,10) (2,10) (3,10) (5,10) (8,10)  PASS
+  W=10 advance             matches the next window every round  PASS
+  W=10 err_k, all rounds   max_abs=2.280e-06  max_rel=1.301e-06  PASS
+  W=10 xs after each round max_abs=4.768e-06  max_rel=1.209e-06  PASS
+  W=10 final xs            max_abs=4.292e-06  max_rel=1.088e-06  PASS
+  W=10 vs sequential       max_rel=6.228e-04  (reported only: the price of stopping at tol=1e-02)
+
+[3] W = 1 equals the sequential sampler (tol 1e-6)
+  W=1 rounds               R=10 nfe=10  PASS
+  W=1 xs vs sample_euler   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+[4] warm start from the exact trajectory: R = ceil(d/W), unchanged (tol 1e-5)
+  W=2 rounds               R=5 (want 5)  PASS
+  W=2 xs                   max_abs=2.086e-06  max_rel=5.287e-07  PASS
+  W=5 rounds               R=2 (want 2)  PASS
+  W=5 xs                   max_abs=2.265e-06  max_rel=5.741e-07  PASS
+  W=10 rounds              R=1 (want 1)  PASS
+  W=10 xs                  max_abs=2.563e-06  max_rel=6.496e-07  PASS
+
+[5] max_rounds stops early
+  W=2 tol=0 max_rounds=3   R=3 not converged  PASS
+
+[6] bf16: R and the action chunk vs PyTorch sequential (tol 5e-2)
+  tol=1e-01 W=1  R=10 nfe=10  max_abs=1.683e-02  max_rel=4.289e-03  PASS
+  tol=1e-01 W=2  R=7  nfe=13  max_abs=3.791e-02  max_rel=9.660e-03  PASS
+  tol=1e-01 W=5  R=5  nfe=20  max_abs=4.318e-02  max_rel=1.100e-02  PASS
+  tol=1e-01 W=10 R=4  nfe=29  max_abs=4.426e-02  max_rel=1.128e-02  PASS
+  tol=1e-02 W=1  R=10 nfe=10  max_abs=1.683e-02  max_rel=4.289e-03  PASS
+  tol=1e-02 W=2  R=8  nfe=16  max_abs=1.439e-02  max_rel=3.667e-03  PASS
+  tol=1e-02 W=5  R=6  nfe=27  max_abs=1.408e-02  max_rel=3.586e-03  PASS
+  tol=1e-02 W=10 R=6  nfe=41  max_abs=1.440e-02  max_rel=3.668e-03  PASS
+
+[7] graph mode vs eager: same windows, bit-identical xs (tol 0)
+  fp32 tol=1e-01 W=1 rounds R=10: (0,1) (1,2) (2,3) (3,4) (4,5) (5,6) (6,7) (7,8) (8,9) (9,10)  PASS
+  fp32 tol=1e-01 W=1 xs    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  fp32 tol=1e-01 W=2 rounds R=7: (0,2) (1,3) (3,5) (4,6) (6,8) (7,9) (9,10)  PASS
+  fp32 tol=1e-01 W=2 xs    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  fp32 tol=1e-01 W=5 rounds R=5: (0,5) (1,6) (3,8) (7,10) (9,10)  PASS
+  fp32 tol=1e-01 W=5 xs    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  fp32 tol=1e-01 W=10 rounds R=4: (0,10) (1,10) (3,10) (7,10)  PASS
+  fp32 tol=1e-01 W=10 xs   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  fp32 tol=1e-02 W=1 rounds R=10: (0,1) (1,2) (2,3) (3,4) (4,5) (5,6) (6,7) (7,8) (8,9) (9,10)  PASS
+  fp32 tol=1e-02 W=1 xs    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  fp32 tol=1e-02 W=2 rounds R=8: (0,2) (1,3) (2,4) (3,5) (5,7) (6,8) (7,9) (8,10)  PASS
+  fp32 tol=1e-02 W=2 xs    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  fp32 tol=1e-02 W=5 rounds R=6: (0,5) (1,6) (2,7) (3,8) (5,10) (8,10)  PASS
+  fp32 tol=1e-02 W=5 xs    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  fp32 tol=1e-02 W=10 rounds R=6: (0,10) (1,10) (2,10) (3,10) (5,10) (8,10)  PASS
+  fp32 tol=1e-02 W=10 xs   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  fp32 warm W=5 rounds     R=2: (0,5) (5,10)  PASS
+  fp32 warm W=5 xs         max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  bf16 tol=1e-01 W=1 rounds R=10: (0,1) (1,2) (2,3) (3,4) (4,5) (5,6) (6,7) (7,8) (8,9) (9,10)  PASS
+  bf16 tol=1e-01 W=1 xs    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  bf16 tol=1e-01 W=2 rounds R=7: (0,2) (1,3) (3,5) (4,6) (6,8) (7,9) (9,10)  PASS
+  bf16 tol=1e-01 W=2 xs    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  bf16 tol=1e-01 W=5 rounds R=5: (0,5) (1,6) (3,8) (6,10) (9,10)  PASS
+  bf16 tol=1e-01 W=5 xs    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  bf16 tol=1e-01 W=10 rounds R=4: (0,10) (1,10) (3,10) (7,10)  PASS
+  bf16 tol=1e-01 W=10 xs   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  bf16 tol=1e-02 W=1 rounds R=10: (0,1) (1,2) (2,3) (3,4) (4,5) (5,6) (6,7) (7,8) (8,9) (9,10)  PASS
+  bf16 tol=1e-02 W=1 xs    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  bf16 tol=1e-02 W=2 rounds R=8: (0,2) (1,3) (2,4) (3,5) (5,7) (6,8) (7,9) (8,10)  PASS
+  bf16 tol=1e-02 W=2 xs    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  bf16 tol=1e-02 W=5 rounds R=6: (0,5) (1,6) (2,7) (3,8) (5,10) (8,10)  PASS
+  bf16 tol=1e-02 W=5 xs    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  bf16 tol=1e-02 W=10 rounds R=6: (0,10) (1,10) (2,10) (3,10) (5,10) (8,10)  PASS
+  bf16 tol=1e-02 W=10 xs   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  bf16 warm W=5 rounds     R=3: (0,5) (5,10) (9,10)  PASS
+  bf16 warm W=5 xs         max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  graphs reused, 2nd run   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+
+ALL PASS
+===== build/test_picard_update data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] fused vs CPU double and vs the separate kernels (tol 1e-6 / 1e-5)
+  W=1 n=1 x vs cpu         max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1 err vs cpu       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1 x vs separate    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1 err vs separate  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1 advance          got=1 want=1  PASS
+  W=1 n=1 x_s              unchanged  PASS
+  W=1 n=1 guard row        unchanged  PASS
+  W=1 n=33 x vs cpu        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=33 err vs cpu      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=33 x vs separate   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=33 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=33 advance         got=1 want=1  PASS
+  W=1 n=33 x_s             unchanged  PASS
+  W=1 n=33 guard row       unchanged  PASS
+  W=1 n=1025 x vs cpu      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1025 err vs cpu    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1025 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1025 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1025 advance       got=1 want=1  PASS
+  W=1 n=1025 x_s           unchanged  PASS
+  W=1 n=1025 guard row     unchanged  PASS
+  W=1 n=1600 x vs cpu      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1600 err vs cpu    max_abs=4.768e-07  max_rel=7.165e-08  PASS
+  W=1 n=1600 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1600 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=1600 advance       got=1 want=1  PASS
+  W=1 n=1600 x_s           unchanged  PASS
+  W=1 n=1600 guard row     unchanged  PASS
+  W=1 n=8192 x vs cpu      max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=8192 err vs cpu    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=8192 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=8192 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=1 n=8192 advance       got=1 want=1  PASS
+  W=1 n=8192 x_s           unchanged  PASS
+  W=1 n=8192 guard row     unchanged  PASS
+  W=2 n=1 x vs cpu         max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=1 err vs cpu       max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=1 x vs separate    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=1 err vs separate  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=1 advance          got=2 want=2  PASS
+  W=2 n=1 x_s              unchanged  PASS
+  W=2 n=1 guard row        unchanged  PASS
+  W=2 n=33 x vs cpu        max_abs=2.980e-08  max_rel=1.566e-08  PASS
+  W=2 n=33 err vs cpu      max_abs=2.384e-07  max_rel=7.011e-08  PASS
+  W=2 n=33 x vs separate   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=33 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=33 advance         got=2 want=2  PASS
+  W=2 n=33 x_s             unchanged  PASS
+  W=2 n=33 guard row       unchanged  PASS
+  W=2 n=1025 x vs cpu      max_abs=1.192e-07  max_rel=3.419e-08  PASS
+  W=2 n=1025 err vs cpu    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=1025 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=1025 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=1025 advance       got=2 want=2  PASS
+  W=2 n=1025 x_s           unchanged  PASS
+  W=2 n=1025 guard row     unchanged  PASS
+  W=2 n=1600 x vs cpu      max_abs=2.384e-07  max_rel=6.810e-08  PASS
+  W=2 n=1600 err vs cpu    max_abs=4.768e-07  max_rel=8.002e-08  PASS
+  W=2 n=1600 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=1600 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=1600 advance       got=2 want=2  PASS
+  W=2 n=1600 x_s           unchanged  PASS
+  W=2 n=1600 guard row     unchanged  PASS
+  W=2 n=8192 x vs cpu      max_abs=2.384e-07  max_rel=5.951e-08  PASS
+  W=2 n=8192 err vs cpu    max_abs=4.768e-07  max_rel=6.365e-08  PASS
+  W=2 n=8192 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=8192 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=2 n=8192 advance       got=1 want=1  PASS
+  W=2 n=8192 x_s           unchanged  PASS
+  W=2 n=8192 guard row     unchanged  PASS
+  W=5 n=1 x vs cpu         max_abs=2.980e-08  max_rel=6.491e-08  PASS
+  W=5 n=1 err vs cpu       max_abs=5.960e-08  max_rel=2.043e-08  PASS
+  W=5 n=1 x vs separate    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5 n=1 err vs separate  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5 n=1 advance          got=2 want=2  PASS
+  W=5 n=1 x_s              unchanged  PASS
+  W=5 n=1 guard row        unchanged  PASS
+  W=5 n=33 x vs cpu        max_abs=5.960e-08  max_rel=2.737e-08  PASS
+  W=5 n=33 err vs cpu      max_abs=2.384e-07  max_rel=4.534e-08  PASS
+  W=5 n=33 x vs separate   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5 n=33 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5 n=33 advance         got=1 want=1  PASS
+  W=5 n=33 x_s             unchanged  PASS
+  W=5 n=33 guard row       unchanged  PASS
+  W=5 n=1025 x vs cpu      max_abs=2.384e-07  max_rel=6.038e-08  PASS
+  W=5 n=1025 err vs cpu    max_abs=4.768e-07  max_rel=6.050e-08  PASS
+  W=5 n=1025 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5 n=1025 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5 n=1025 advance       got=1 want=1  PASS
+  W=5 n=1025 x_s           unchanged  PASS
+  W=5 n=1025 guard row     unchanged  PASS
+  W=5 n=1600 x vs cpu      max_abs=2.384e-07  max_rel=6.431e-08  PASS
+  W=5 n=1600 err vs cpu    max_abs=4.768e-07  max_rel=6.953e-08  PASS
+  W=5 n=1600 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5 n=1600 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5 n=1600 advance       got=4 want=4  PASS
+  W=5 n=1600 x_s           unchanged  PASS
+  W=5 n=1600 guard row     unchanged  PASS
+  W=5 n=8192 x vs cpu      max_abs=2.384e-07  max_rel=5.386e-08  PASS
+  W=5 n=8192 err vs cpu    max_abs=4.768e-07  max_rel=6.232e-08  PASS
+  W=5 n=8192 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5 n=8192 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=5 n=8192 advance       got=1 want=1  PASS
+  W=5 n=8192 x_s           unchanged  PASS
+  W=5 n=8192 guard row     unchanged  PASS
+  W=10 n=1 x vs cpu        max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10 n=1 err vs cpu      max_abs=1.192e-07  max_rel=6.264e-08  PASS
+  W=10 n=1 x vs separate   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10 n=1 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10 n=1 advance         got=2 want=2  PASS
+  W=10 n=1 x_s             unchanged  PASS
+  W=10 n=1 guard row       unchanged  PASS
+  W=10 n=33 x vs cpu       max_abs=2.384e-07  max_rel=7.242e-08  PASS
+  W=10 n=33 err vs cpu     max_abs=4.768e-07  max_rel=8.251e-08  PASS
+  W=10 n=33 x vs separate  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10 n=33 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10 n=33 advance        got=3 want=3  PASS
+  W=10 n=33 x_s            unchanged  PASS
+  W=10 n=33 guard row      unchanged  PASS
+  W=10 n=1025 x vs cpu     max_abs=2.384e-07  max_rel=5.844e-08  PASS
+  W=10 n=1025 err vs cpu   max_abs=4.768e-07  max_rel=6.118e-08  PASS
+  W=10 n=1025 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10 n=1025 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10 n=1025 advance      got=5 want=5  PASS
+  W=10 n=1025 x_s          unchanged  PASS
+  W=10 n=1025 guard row    unchanged  PASS
+  W=10 n=1600 x vs cpu     max_abs=2.384e-07  max_rel=5.129e-08  PASS
+  W=10 n=1600 err vs cpu   max_abs=4.768e-07  max_rel=5.283e-08  PASS
+  W=10 n=1600 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10 n=1600 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10 n=1600 advance      got=1 want=1  PASS
+  W=10 n=1600 x_s          unchanged  PASS
+  W=10 n=1600 guard row    unchanged  PASS
+  W=10 n=8192 x vs cpu     max_abs=2.384e-07  max_rel=5.325e-08  PASS
+  W=10 n=8192 err vs cpu   max_abs=4.768e-07  max_rel=5.950e-08  PASS
+  W=10 n=8192 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10 n=8192 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=10 n=8192 advance      got=1 want=1  PASS
+  W=10 n=8192 x_s          unchanged  PASS
+  W=10 n=8192 guard row    unchanged  PASS
+  W=32 n=1 x vs cpu        max_abs=1.192e-07  max_rel=6.310e-08  PASS
+  W=32 n=1 err vs cpu      max_abs=2.384e-07  max_rel=6.195e-08  PASS
+  W=32 n=1 x vs separate   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=32 n=1 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=32 n=1 advance         got=1 want=1  PASS
+  W=32 n=1 x_s             unchanged  PASS
+  W=32 n=1 guard row       unchanged  PASS
+  W=32 n=33 x vs cpu       max_abs=2.384e-07  max_rel=8.779e-08  PASS
+  W=32 n=33 err vs cpu     max_abs=4.768e-07  max_rel=7.505e-08  PASS
+  W=32 n=33 x vs separate  max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=32 n=33 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=32 n=33 advance        got=2 want=2  PASS
+  W=32 n=33 x_s            unchanged  PASS
+  W=32 n=33 guard row      unchanged  PASS
+  W=32 n=1025 x vs cpu     max_abs=4.768e-07  max_rel=1.218e-07  PASS
+  W=32 n=1025 err vs cpu   max_abs=4.768e-07  max_rel=6.098e-08  PASS
+  W=32 n=1025 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=32 n=1025 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=32 n=1025 advance      got=1 want=1  PASS
+  W=32 n=1025 x_s          unchanged  PASS
+  W=32 n=1025 guard row    unchanged  PASS
+  W=32 n=1600 x vs cpu     max_abs=4.768e-07  max_rel=1.232e-07  PASS
+  W=32 n=1600 err vs cpu   max_abs=9.537e-07  max_rel=1.075e-07  PASS
+  W=32 n=1600 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=32 n=1600 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=32 n=1600 advance      got=2 want=2  PASS
+  W=32 n=1600 x_s          unchanged  PASS
+  W=32 n=1600 guard row    unchanged  PASS
+  W=32 n=8192 x vs cpu     max_abs=4.768e-07  max_rel=1.038e-07  PASS
+  W=32 n=8192 err vs cpu   max_abs=9.537e-07  max_rel=1.084e-07  PASS
+  W=32 n=8192 x vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=32 n=8192 err vs separate max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  W=32 n=8192 advance      got=1 want=1  PASS
+  W=32 n=8192 x_s          unchanged  PASS
+  W=32 n=8192 guard row    unchanged  PASS
+
+[2] vs PyTorch Picard, every round: states, err_k, advance (tol 1e-5)
+  W=2, 8 rounds x          max_abs=5.960e-08  max_rel=1.519e-08  PASS
+  W=2, 8 rounds err        max_abs=2.980e-08  max_rel=5.223e-08  PASS
+  W=2, 8 rounds advance    all rounds match  PASS  (closest err to tol: 2.9e-01 relative)
+  W=2, 8 rounds outside window unchanged  PASS
+  W=5, 6 rounds x          max_abs=1.192e-07  max_rel=3.020e-08  PASS
+  W=5, 6 rounds err        max_abs=1.397e-08  max_rel=1.446e-08  PASS
+  W=5, 6 rounds advance    all rounds match  PASS  (closest err to tol: 2.9e-01 relative)
+  W=5, 6 rounds outside window unchanged  PASS
+  W=10, 6 rounds x         max_abs=2.384e-07  max_rel=6.055e-08  PASS
+  W=10, 6 rounds err       max_abs=2.384e-07  max_rel=1.360e-07  PASS
+  W=10, 6 rounds advance   all rounds match  PASS  (closest err to tol: 2.9e-01 relative)
+  W=10, 6 rounds outside window unchanged  PASS
+
+[3] frontier rule (tol 0.5): advance = first err > tol, plus 1; else W
+  nothing moved                err=[0.00, 0.00, 0.00, 0.00, 0.00]  advance 5 (want 5)  PASS
+  first state moved            err=[1.00, 0.00, 0.00, 0.00, 0.00]  advance 1 (want 1)  PASS
+  state 2 moved                err=[0.10, 0.20, 1.00, 0.00, 0.00]  advance 3 (want 3)  PASS
+  states 1 and 3 moved         err=[0.00, 2.00, 0.00, 2.00, 0.00]  advance 2 (want 2)  PASS
+  only the last moved          err=[0.00, 0.00, 0.00, 0.00, 3.00]  advance 5 (want 5)  PASS
+  err == tol converges         err=[0.50, 0.50, 0.00, 0.00, 0.00]  advance 5 (want 5)  PASS
+  W = 1, moved                 err=[9.00]  advance 1 (want 1)  PASS
+  NaN velocity at step 2       err=[0.00, 0.00, inf, inf, inf]  advance 3 (want 3)  PASS
+  NaN in old state 1           err=[0.00, inf, 0.00, 0.00, 0.00]  advance 2 (want 2)  PASS
+
+[4] timing at n = 1600 (average of 200 launches)
+  W           fused       scan+change+copy   fused+read advance
+  1         2.45 us                5.76 us             15.06 us
+  2         3.43 us                5.77 us             15.11 us
+  5         6.45 us                5.90 us             15.14 us
+  10       11.43 us                6.20 us             23.38 us
+  (the separate path still needs its errors on the CPU to find the advance)
+
+ALL PASS
+===== build/test_rmsnorm data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] vs PyTorch: layer 0 norms (tolerance 1e-5)
+  smem attn_norm           max_abs=7.153e-07  max_rel=1.467e-07  PASS
+  warp attn_norm           max_abs=7.153e-07  max_rel=1.467e-07  PASS
+  smem mlp_norm            max_abs=7.153e-07  max_rel=1.673e-07  PASS
+  warp mlp_norm            max_abs=7.153e-07  max_rel=1.673e-07  PASS
+
+[2] vs CPU (double), rows x D (D not a multiple of 256, single row, ...)
+  smem 1x1                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  warp 1x1                 max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  smem 3x33                max_abs=2.384e-07  max_rel=7.417e-08  PASS
+  warp 3x33                max_abs=2.384e-07  max_rel=7.417e-08  PASS
+  smem 5x1000              max_abs=4.768e-07  max_rel=1.340e-07  PASS
+  warp 5x1000              max_abs=4.768e-07  max_rel=1.340e-07  PASS
+  smem 50x512              max_abs=4.768e-07  max_rel=1.022e-07  PASS
+  warp 50x512              max_abs=4.768e-07  max_rel=1.022e-07  PASS
+  smem 800x1024            max_abs=9.537e-07  max_rel=1.834e-07  PASS
+  warp 800x1024            max_abs=7.153e-07  max_rel=1.376e-07  PASS
+
+[3] timing (data stays in L2, as activations do in the real model)
+  rows x D              smem us    warp us    warp GB/s
+  50 x 512                 2.39       2.25           91
+  800 x 512                6.35       4.81          681
+  50 x 1024                2.36       2.77          148
+  800 x 1024               7.29       7.21          910
+
+ALL PASS
+===== build/test_rope data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] vs PyTorch: layer 0 q and k (tolerance 1e-5)
+  separate q_rope          max_abs=2.384e-07  max_rel=5.870e-08  PASS
+  separate k_rope          max_abs=2.384e-07  max_rel=6.896e-08  PASS
+  fused q_rope             max_abs=2.384e-07  max_rel=5.870e-08  PASS
+  fused k_rope             max_abs=2.384e-07  max_rel=6.896e-08  PASS
+
+[2] vs CPU (double), W = 16 stacked steps (checks position = row % H)
+  fused q W=16             max_abs=2.384e-07  max_rel=4.301e-08  PASS
+  fused k W=16             max_abs=2.384e-07  max_rel=5.648e-08  PASS
+
+[3] timing: separate (2 launches) vs fused (1 launch)
+  rows x heads x HD       separate us   fused us   fused GB/s
+  50 x 9 x 64                    3.59       1.85          125
+  800 x 9 x 64                   5.94       4.47          824
+  50 x 9 x 256                   3.98       2.33          396
+  800 x 9 x 256                 14.12      13.51         1091
+
+ALL PASS
+===== build/test_scan data/small =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small
+
+[1] rebuild PyTorch's sequential trajectory from its velocities (tol 1e-5)
+  serial x1..x10           max_abs=4.768e-07  max_rel=1.215e-07  PASS
+  hillis-steele x1..x10    max_abs=7.153e-07  max_rel=1.822e-07  PASS
+  serial x4..x8            max_abs=4.768e-07  max_rel=1.267e-07  PASS
+  hillis-steele x4..x8     max_abs=4.768e-07  max_rel=1.267e-07  PASS
+
+[2] vs CPU double on awkward shapes (tol 1e-5)
+  serial W=1 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  hillis-steele W=1 n=1    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=1 n=33          max_abs=2.980e-08  max_rel=8.915e-09  PASS
+  hillis-steele W=1 n=33   max_abs=2.980e-08  max_rel=8.915e-09  PASS
+  serial W=1 n=1600        max_abs=2.384e-07  max_rel=7.291e-08  PASS
+  hillis-steele W=1 n=1600 max_abs=2.384e-07  max_rel=7.291e-08  PASS
+  serial W=1 n=1601        max_abs=1.192e-07  max_rel=3.715e-08  PASS
+  hillis-steele W=1 n=1601 max_abs=1.192e-07  max_rel=3.715e-08  PASS
+  serial W=2 n=1           max_abs=7.451e-09  max_rel=3.561e-08  PASS
+  hillis-steele W=2 n=1    max_abs=7.451e-09  max_rel=3.561e-08  PASS
+  serial W=2 n=33          max_abs=5.960e-08  max_rel=2.507e-08  PASS
+  hillis-steele W=2 n=33   max_abs=5.960e-08  max_rel=2.507e-08  PASS
+  serial W=2 n=1600        max_abs=2.384e-07  max_rel=5.671e-08  PASS
+  hillis-steele W=2 n=1600 max_abs=2.384e-07  max_rel=5.671e-08  PASS
+  serial W=2 n=1601        max_abs=2.384e-07  max_rel=6.590e-08  PASS
+  hillis-steele W=2 n=1601 max_abs=2.384e-07  max_rel=6.590e-08  PASS
+  serial W=3 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  hillis-steele W=3 n=1    max_abs=7.451e-09  max_rel=2.395e-08  PASS
+  serial W=3 n=33          max_abs=1.192e-07  max_rel=5.874e-08  PASS
+  hillis-steele W=3 n=33   max_abs=1.192e-07  max_rel=5.874e-08  PASS
+  serial W=3 n=1600        max_abs=2.384e-07  max_rel=6.846e-08  PASS
+  hillis-steele W=3 n=1600 max_abs=2.384e-07  max_rel=6.846e-08  PASS
+  serial W=3 n=1601        max_abs=2.384e-07  max_rel=6.505e-08  PASS
+  hillis-steele W=3 n=1601 max_abs=2.384e-07  max_rel=6.505e-08  PASS
+  serial W=5 n=1           max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  hillis-steele W=5 n=1    max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=5 n=33          max_abs=1.192e-07  max_rel=5.292e-08  PASS
+  hillis-steele W=5 n=33   max_abs=5.960e-08  max_rel=2.646e-08  PASS
+  serial W=5 n=1600        max_abs=2.384e-07  max_rel=5.692e-08  PASS
+  hillis-steele W=5 n=1600 max_abs=2.384e-07  max_rel=5.692e-08  PASS
+  serial W=5 n=1601        max_abs=2.384e-07  max_rel=6.182e-08  PASS
+  hillis-steele W=5 n=1601 max_abs=2.384e-07  max_rel=6.182e-08  PASS
+  serial W=10 n=1          max_abs=1.192e-07  max_rel=7.309e-08  PASS
+  hillis-steele W=10 n=1   max_abs=1.192e-07  max_rel=7.309e-08  PASS
+  serial W=10 n=33         max_abs=2.384e-07  max_rel=7.162e-08  PASS
+  hillis-steele W=10 n=33  max_abs=2.384e-07  max_rel=7.162e-08  PASS
+  serial W=10 n=1600       max_abs=2.384e-07  max_rel=5.879e-08  PASS
+  hillis-steele W=10 n=1600 max_abs=2.384e-07  max_rel=5.879e-08  PASS
+  serial W=10 n=1601       max_abs=2.384e-07  max_rel=6.159e-08  PASS
+  hillis-steele W=10 n=1601 max_abs=2.384e-07  max_rel=6.159e-08  PASS
+  serial W=16 n=1          max_abs=1.192e-07  max_rel=7.938e-08  PASS
+  hillis-steele W=16 n=1   max_abs=0.000e+00  max_rel=0.000e+00  PASS
+  serial W=16 n=33         max_abs=2.384e-07  max_rel=9.832e-08  PASS
+  hillis-steele W=16 n=33  max_abs=1.192e-07  max_rel=4.916e-08  PASS
+  serial W=16 n=1600       max_abs=2.384e-07  max_rel=6.233e-08  PASS
+  hillis-steele W=16 n=1600 max_abs=2.384e-07  max_rel=6.233e-08  PASS
+  serial W=16 n=1601       max_abs=4.768e-07  max_rel=1.167e-07  PASS
+  hillis-steele W=16 n=1601 max_abs=4.768e-07  max_rel=1.167e-07  PASS
+  serial W=32 n=1          max_abs=5.960e-08  max_rel=9.719e-08  PASS
+  hillis-steele W=32 n=1   max_abs=5.960e-08  max_rel=9.719e-08  PASS
+  serial W=32 n=33         max_abs=2.384e-07  max_rel=8.274e-08  PASS
+  hillis-steele W=32 n=33  max_abs=2.384e-07  max_rel=8.274e-08  PASS
+  serial W=32 n=1600       max_abs=4.768e-07  max_rel=1.042e-07  PASS
+  hillis-steele W=32 n=1600 max_abs=4.768e-07  max_rel=1.042e-07  PASS
+  serial W=32 n=1601       max_abs=4.768e-07  max_rel=1.255e-07  PASS
+  hillis-steele W=32 n=1601 max_abs=2.384e-07  max_rel=6.274e-08  PASS
+
+[3] timing (average of 200 launches)
+  our model, n = H*A = 1600 (tiny: launch-bound)
+  W=1   n=1600     serial    1.81 us (  10.6 GB/s)  hillis-steele    1.83 us (  10.5 GB/s)
+  W=2   n=1600     serial    1.77 us (  18.1 GB/s)  hillis-steele    1.82 us (  17.6 GB/s)
+  W=4   n=1600     serial    1.79 us (  32.2 GB/s)  hillis-steele    1.81 us (  31.8 GB/s)
+  W=5   n=1600     serial    1.77 us (  39.7 GB/s)  hillis-steele    1.80 us (  39.2 GB/s)
+  W=8   n=1600     serial    1.78 us (  61.2 GB/s)  hillis-steele    1.94 us (  56.1 GB/s)
+  W=10  n=1600     serial    1.97 us (  68.4 GB/s)  hillis-steele    1.89 us (  71.1 GB/s)
+  W=16  n=1600     serial    1.85 us ( 114.3 GB/s)  hillis-steele    2.05 us ( 102.8 GB/s)
+  large n (bandwidth-bound; for comparing the two kernels)
+  W=4   n=1048576  serial   18.04 us (2092.2 GB/s)  hillis-steele   35.38 us (1066.8 GB/s)
+  W=16  n=1048576  serial  452.15 us ( 306.1 GB/s)  hillis-steele  448.48 us ( 308.6 GB/s)
+  W=32  n=1048576  serial  884.30 us ( 308.3 GB/s)  hillis-steele 1185.06 us ( 230.1 GB/s)
+
+ALL PASS
+===== bench_cw data/small 7 =====
+GPU: NVIDIA RTX 4000 Ada Generation | compute capability 8.9 | 48 SMs | 19.5 GiB | L2 40 MiB
+data: data/small  repeats: 7
+
+[1] correctness vs PyTorch (fp32 tol 1e-4, bf16 tol 5e-2)
+  fp32 cublas velocity     max_abs=1.237e-05  max_rel=3.600e-06  PASS
+  fp32 cublas stacked W=d  max_abs=1.442e-05  max_rel=3.436e-06  PASS
+  fp32 cublas actions      max_abs=4.053e-06  max_rel=1.033e-06  PASS
+  fp32 own velocity        max_abs=8.166e-06  max_rel=2.377e-06  PASS
+  fp32 own stacked W=d     max_abs=8.762e-06  max_rel=2.087e-06  PASS
+  fp32 own actions         max_abs=4.226e-06  max_rel=1.077e-06  PASS
+  bf16 cublas velocity     max_abs=3.649e-02  max_rel=1.062e-02  PASS
+  bf16 cublas stacked W=d  max_abs=4.456e-02  max_rel=1.061e-02  PASS
+  bf16 cublas actions      max_abs=1.683e-02  max_rel=4.289e-03  PASS
+  bf16 own velocity        max_abs=3.530e-02  max_rel=1.028e-02  PASS
+  bf16 own stacked W=d     max_abs=5.114e-02  max_rel=1.218e-02  PASS
+  bf16 own actions         max_abs=1.378e-02  max_rel=3.511e-03  PASS
+
+[2] whole call, W = 1..16 (median of 7; graph = one CUDA Graph replay, eager = kernels launched one by one)
+
+  us per call (median)
+  W    fp32 cublas g    fp32 own g bf16 cublas g    bf16 own g fp32 cublas e    fp32 own e bf16 cublas e    bf16 own e
+  1            821.2        2726.2         529.1         620.9         996.6        2372.8         633.9         677.7
+  2           1085.8        3655.3         596.4         749.3        1289.6        3709.6         696.8         783.0
+  3           1445.1        5282.0         726.1         996.0        1538.4        5351.5         794.5        1058.5
+  4           1922.1        6342.0         786.1        1121.1        1953.1        6406.4         849.7        1183.7
+  5           2127.8        7712.0         887.6        1251.7        2173.1        7796.3         950.6        1313.2
+  6           2650.1        9043.7        1006.5        1436.0        2670.0        9124.8        1055.7        1498.0
+  7           2816.7       10430.7        1118.1        1631.5        2854.2       10498.0        1156.0        1688.8
+  8           3321.1       11758.4        1298.2        1855.9        3352.0       11827.2        1338.3        1908.9
+  9           3642.1       13547.4        1318.4        1980.3        3693.4       13618.9        1364.7        2029.5
+  10          3979.3       14943.6        1494.7        2187.8        4019.8       15005.9        1531.0        2233.7
+  11          4085.9       16287.6        1572.8        2337.3        4105.8       16351.4        1614.6        2373.9
+  12          4707.8       17601.5        1660.6        2681.5        4741.2       17661.8        1709.1        2716.7
+  13          5394.7       18940.1        1780.8        2843.8        5394.7       19020.6        1827.1        2874.8
+  14          5651.3       20327.5        1932.1        3001.9        5665.1       20376.1        1965.5        3040.9
+  15          6004.8       21687.9        2122.9        3221.8        6026.0       21742.5        2175.0        3254.4
+  16          6522.1       22983.7        2268.0        3433.5        6541.0       23026.9        2298.7        3476.8
+  (g = graph, e = eager; largest spread (max-min)/median: 12%)
+
+  c(W) = t(W) / t(1), same configuration
+  W    fp32 cublas g    fp32 own g bf16 cublas g    bf16 own g fp32 cublas e    fp32 own e bf16 cublas e    bf16 own e
+  1             1.00          1.00          1.00          1.00          1.00          1.00          1.00          1.00
+  2             1.32          1.34          1.13          1.21          1.29          1.56          1.10          1.16
+  3             1.76          1.94          1.37          1.60          1.54          2.26          1.25          1.56
+  4             2.34          2.33          1.49          1.81          1.96          2.70          1.34          1.75
+  5             2.59          2.83          1.68          2.02          2.18          3.29          1.50          1.94
+  6             3.23          3.32          1.90          2.31          2.68          3.85          1.67          2.21
+  7             3.43          3.83          2.11          2.63          2.86          4.42          1.82          2.49
+  8             4.04          4.31          2.45          2.99          3.36          4.98          2.11          2.82
+  9             4.44          4.97          2.49          3.19          3.71          5.74          2.15          2.99
+  10            4.85          5.48          2.83          3.52          4.03          6.32          2.42          3.30
+  11            4.98          5.97          2.97          3.76          4.12          6.89          2.55          3.50
+  12            5.73          6.46          3.14          4.32          4.76          7.44          2.70          4.01
+  13            6.57          6.95          3.37          4.58          5.41          8.02          2.88          4.24
+  14            6.88          7.46          3.65          4.83          5.68          8.59          3.10          4.49
+  15            7.31          7.96          4.01          5.19          6.05          9.16          3.43          4.80
+  16            7.94          8.43          4.29          5.53          6.56          9.70          3.63          5.13
+
+  best-case Picard ceiling d / (R c(W)), R = max(2, ceil(d/W)), graph mode;
+  own vs cuBLAS = own GEMM call time / cuBLAS call time
+  W    R     fp32 cublas      fp32 own   bf16 cublas      bf16 own  own/cub fp32  own/cub bf16
+  1    10          1.00x         1.00x         1.00x         1.00x          3.32          1.17
+  2    5           1.51x         1.49x         1.77x         1.66x          3.37          1.26
+  3    4           1.42x         1.29x         1.82x         1.56x          3.66          1.37
+  4    3           1.42x         1.43x         2.24x         1.85x          3.30          1.43
+  5    2           1.93x         1.77x         2.98x         2.48x          3.62          1.41
+  6    2           1.55x         1.51x         2.63x         2.16x          3.41          1.43
+  7    2           1.46x         1.31x         2.37x         1.90x          3.70          1.46
+  8    2           1.24x         1.16x         2.04x         1.67x          3.54          1.43
+  9    2           1.13x         1.01x         2.01x         1.57x          3.72          1.50
+  10   2           1.03x         0.91x         1.77x         1.42x          3.76          1.46
+  11   2           1.00x         0.84x         1.68x         1.33x          3.99          1.49
+  12   2           0.87x         0.77x         1.59x         1.16x          3.74          1.61
+  13   2           0.76x         0.72x         1.49x         1.09x          3.51          1.60
+  14   2           0.73x         0.67x         1.37x         1.03x          3.60          1.55
+  15   2           0.68x         0.63x         1.25x         0.96x          3.61          1.52
+  16   2           0.63x         0.59x         1.17x         0.90x          3.52          1.51
+  wrote results/phase4/cw/cw_139662_calls.csv
+
+[3] per kind of kernel, graph mode (each part captured over all 8 layers on its own)
+
+  fp32 cublas: us per call by part
+  W       embed     norm      qkv     rope     attn   o_proj  gate_up    geglu     down      out    gemms      sum     call
+  1        38.8     35.1     84.0     14.0    144.3     82.8    276.4     18.7    153.7     12.4    596.9    860.2    821.2
+  2        49.7     34.2    116.8     14.4    175.0    105.2    409.9     23.7    213.3     10.5    845.3   1152.9   1085.8
+  3        50.9     34.3    137.6     15.3    259.0    113.1    477.8     30.1    257.3      9.7    985.8   1385.0   1445.1
+  4        59.5     35.6    170.9     16.5    280.3    144.2    758.8     37.3    330.3     10.6   1404.1   1843.9   1922.1
+  5        61.1     37.4    177.0     18.1    370.8    150.5    804.5     46.0    347.2     11.3   1479.2   2023.8   2127.8
+  6       119.1     50.7    258.6     23.8    440.3    208.2    911.7     52.7    491.6     13.1   1870.0   2569.8   2650.1
+  7       135.7     59.5    281.5     24.9    501.2    200.8   1006.6     59.9    485.6     13.2   1974.5   2769.0   2816.7
+  8       150.4     60.8    277.9     26.5    546.5    238.7   1232.1     67.6    676.6     14.3   2425.2   3291.2   3321.1
+  9       153.0     61.1    343.1     27.5    489.2    234.5   1384.5     77.8    696.2     15.4   2658.4   3482.3   3642.1
+  10      162.5     66.3    360.2     30.7    651.4    246.7   1404.4     89.7    718.8     15.6   2730.1   3746.3   3979.3
+  11      126.1     68.9    328.1     32.9    693.3    306.7   1447.0     97.4    864.8     16.3   2946.6   3981.6   4085.9
+  12      139.6     77.3    329.0     34.5    690.5    317.4   1771.6    110.3   1050.7     17.0   3468.7   4538.0   4707.8
+  13      142.9     81.7    425.4     36.2    729.6    318.9   1952.2    119.8   1185.1     16.3   3881.6   5008.0   5394.7
+  14      147.1     84.8    437.0     39.3    830.5    340.9   1969.7    128.5   1201.3     17.2   3948.9   5196.3   5651.3
+  15      156.8     88.8    451.0     42.0    892.6    340.6   2157.0    136.5   1272.3     17.5   4221.0   5555.3   6004.8
+  16      177.4     88.5    512.3     41.5    885.6    401.0   2323.6    145.2   1275.5     19.4   4512.3   5869.9   6522.1
+  c_part(W) = t(W) / t(1) and share of the whole call
+  part        us W=1   us W=16     c(2)     c(4)     c(8)    c(16)  share W1 share W16
+  embed         38.8     177.4     1.28     1.54     3.88     4.58        5%        3%
+  norm          35.1      88.5     0.98     1.01     1.73     2.52        4%        1%
+  qkv           84.0     512.3     1.39     2.03     3.31     6.10       10%        8%
+  rope          14.0      41.5     1.03     1.18     1.89     2.96        2%        1%
+  attn         144.3     885.6     1.21     1.94     3.79     6.14       18%       14%
+  o_proj        82.8     401.0     1.27     1.74     2.88     4.84       10%        6%
+  gate_up      276.4    2323.6     1.48     2.75     4.46     8.41       34%       36%
+  geglu         18.7     145.2     1.27     1.99     3.61     7.75        2%        2%
+  down         153.7    1275.5     1.39     2.15     4.40     8.30       19%       20%
+  out           12.4      19.4     0.85     0.86     1.15     1.56        2%        0%
+
+  fp32 own: us per call by part
+  W       embed     norm      qkv     rope     attn   o_proj  gate_up    geglu     down      out    gemms      sum     call
+  1        70.4     27.1    213.1     10.8    109.4    171.1   1030.2     15.0    658.8     15.2   2073.3   2321.1   2726.2
+  2       105.1     28.5    300.9     11.8    142.6    258.5   1729.8     21.1   1025.1     15.3   3314.3   3638.8   3655.3
+  3       140.7     30.3    432.3     13.5    225.3    348.2   2429.8     27.6   1389.2     15.5   4599.4   5052.4   5282.0
+  4       175.1     31.8    523.9     14.8    242.5    435.5   3133.4     34.4   1737.0     15.7   5829.8   6344.1   6342.0
+  5       209.9     33.8    654.2     15.9    309.3    525.9   3835.2     41.2   2090.5     15.8   7105.8   7731.7   7712.0
+  6       244.7     43.8    748.4     18.4    337.5    615.7   4537.5     47.9   2443.5     16.5   8345.1   9053.9   9043.7
+  7       279.7     46.9    877.7     19.5    394.0    704.9   5239.2     54.6   2794.0     16.7   9615.9  10427.4  10430.7
+  8       314.5     48.2    971.1     20.8    428.0    793.5   5945.5     61.3   3146.5     21.0  10856.7  11750.5  11758.4
+  9       365.3     49.9   1140.8     22.5    396.9    924.8   6887.9     68.2   3666.0     21.1  12619.5  13543.3  13547.4
+  10      399.6     51.1   1230.5     23.8    511.0   1013.9   7586.1     75.0   4016.5     21.3  13847.0  14928.7  14943.6
+  11      434.0     52.6   1359.6     25.2    537.0   1101.6   8290.5     81.6   4367.8     21.4  15119.6  16271.4  16287.6
+  12      469.2     60.4   1452.3     27.0    544.7   1189.3   8992.8     88.3   4718.5     21.9  16353.0  17564.5  17601.5
+  13      503.7     62.9   1578.5     28.7    576.9   1277.1   9701.5     95.1   5070.4     22.1  17627.5  18916.8  18940.1
+  14      538.5     65.3   1674.8     30.1    644.4   1365.8  10403.6    101.8   5421.9     22.2  18866.1  20268.4  20327.5
+  15      573.1     67.6   1798.4     31.8    691.5   1454.4  11100.0    108.6   5769.1     22.6  20121.9  21617.1  21687.9
+  16      607.2     69.3   1896.7     33.1    706.8   1542.1  11792.1    115.4   6119.6     27.9  21350.6  22910.2  22983.7
+  c_part(W) = t(W) / t(1) and share of the whole call
+  part        us W=1   us W=16     c(2)     c(4)     c(8)    c(16)  share W1 share W16
+  embed         70.4     607.2     1.49     2.49     4.47     8.63        3%        3%
+  norm          27.1      69.3     1.05     1.17     1.78     2.55        1%        0%
+  qkv          213.1    1896.7     1.41     2.46     4.56     8.90        8%        8%
+  rope          10.8      33.1     1.09     1.37     1.92     3.07        0%        0%
+  attn         109.4     706.8     1.30     2.22     3.91     6.46        4%        3%
+  o_proj       171.1    1542.1     1.51     2.55     4.64     9.01        6%        7%
+  gate_up     1030.2   11792.1     1.68     3.04     5.77    11.45       38%       51%
+  geglu         15.0     115.4     1.41     2.30     4.10     7.72        1%        1%
+  down         658.8    6119.6     1.56     2.64     4.78     9.29       24%       27%
+  out           15.2      27.9     1.01     1.03     1.39     1.84        1%        0%
+
+  bf16 cublas: us per call by part
+  W       embed     norm      qkv     rope     attn  convert   o_proj  gate_up    geglu     down      out    gemms      sum     call
+  1        32.3     29.1     43.4     11.6    118.4      8.4     43.7     64.6     16.7     57.0     11.3    208.6    436.5    529.1
+  2        45.9     31.5     39.5     13.3    162.8      9.5     61.2    105.4     23.3     84.2     10.4    290.3    587.1    596.4
+  3        50.5     32.6     41.0     15.0    239.5      9.9     57.6    130.4     27.4     88.8      8.9    317.8    701.6    726.1
+  4        54.6     30.4     41.9     15.0    248.4     11.3     38.9    165.1     33.3    105.6      9.6    351.5    754.1    786.1
+  5        55.2     30.9     43.0     15.7    309.7     11.9     40.0    176.6     39.9    110.7      9.7    370.4    843.4    887.6
+  6       103.7     41.7     51.8     18.2    337.6     12.4     44.6    171.7     46.6    115.9     10.4    384.0    954.7   1006.5
+  7       110.3     44.2     54.0     19.2    394.3     13.7     49.2    176.8     53.3    133.2     10.7    413.1   1058.8   1118.1
+  8       123.4     45.5     55.3     20.8    431.5     14.8     54.4    252.0     60.8    155.3     11.9    517.1   1225.7   1298.2
+  9       130.9     47.3     59.0     22.7    409.3     15.9     58.2    260.6     68.1    161.2     12.3    539.0   1245.6   1318.4
+  10      134.7     49.7     62.1     24.6    540.8     17.2     59.3    269.2     76.0    155.2     12.7    545.8   1401.3   1494.7
+  11      101.3     52.3     68.3     25.8    557.0     17.4     62.5    333.6     81.4    165.3     13.1    629.6   1477.8   1572.8
+  12      112.2     58.3     89.5     27.8    580.3     18.5     68.3    348.3     90.8    183.4     13.9    689.6   1591.5   1660.6
+  13      116.0     62.4     94.5     29.8    610.3     18.8     68.2    363.1     95.6    196.0     13.1    721.8   1667.8   1780.8
+  14      119.3     64.5     96.8     32.5    713.7     20.4     72.5    372.0    102.2    200.1     13.8    741.4   1807.8   1932.1
+  15      126.8     66.4     94.3     32.9    773.7     21.4    137.7    382.1    110.1    223.3     14.4    837.4   1983.1   2122.9
+  16      149.6     69.0     96.5     34.7    811.6     21.9    104.4    454.2    118.6    275.9     16.1    931.0   2152.3   2268.0
+  c_part(W) = t(W) / t(1) and share of the whole call
+  part        us W=1   us W=16     c(2)     c(4)     c(8)    c(16)  share W1 share W16
+  embed         32.3     149.6     1.42     1.69     3.83     4.64        6%        7%
+  norm          29.1      69.0     1.08     1.05     1.56     2.37        5%        3%
+  qkv           43.4      96.5     0.91     0.96     1.27     2.22        8%        4%
+  rope          11.6      34.7     1.14     1.29     1.79     2.98        2%        2%
+  attn         118.4     811.6     1.38     2.10     3.64     6.86       22%       36%
+  convert        8.4      21.9     1.12     1.34     1.75     2.59        2%        1%
+  o_proj        43.7     104.4     1.40     0.89     1.25     2.39        8%        5%
+  gate_up       64.6     454.2     1.63     2.56     3.90     7.04       12%       20%
+  geglu         16.7     118.6     1.39     1.99     3.63     7.08        3%        5%
+  down          57.0     275.9     1.48     1.85     2.73     4.84       11%       12%
+  out           11.3      16.1     0.92     0.85     1.05     1.42        2%        1%
+
+  bf16 own: us per call by part
+  W       embed     norm      qkv     rope     attn  convert   o_proj  gate_up    geglu     down      out    gemms      sum     call
+  1        74.1     28.3     42.4     11.3    115.0      8.1     34.6    101.2     15.5     58.7     15.8    236.9    505.1    620.9
+  2       110.3     29.2     54.2     12.2    149.5      8.8     41.6    147.2     21.6     88.7     15.8    331.7    679.1    749.3
+  3       144.7     28.8     61.6     13.3    225.4      9.7     46.3    208.9     26.9    113.0     15.3    429.9    894.0    996.0
+  4       175.3     29.9     71.2     14.7    242.8     11.1     56.1    263.2     33.5    144.0     15.4    534.5   1057.3   1121.1
+  5       210.2     30.9     73.2     15.7    309.7     11.9     56.6    272.4     40.1    145.1     15.6    547.3   1181.4   1251.7
+  6       245.1     41.6     92.7     18.2    337.9     12.4     63.6    325.2     46.7    181.8     16.3    663.3   1381.5   1436.0
+  7       280.2     44.2     96.2     19.2    399.9     13.8     70.4    367.3     53.9    205.0     16.7    738.8   1566.7   1631.5
+  8       320.2     45.9    100.0     21.0    436.5     15.0     85.2    445.6     60.4    266.8     20.9    897.5   1817.5   1855.9
+  9       374.2     47.9    133.9     23.0    412.3     15.8     88.3    486.1     67.0    266.7     21.0    975.0   1936.2   1980.3
+  10      412.1     50.5    142.4     24.9    542.3     17.2     88.6    499.3     73.9    270.8     21.2   1001.1   2143.2   2187.8
+  11      459.2     53.6    146.0     26.3    564.4     17.1     88.3    549.2     80.6    278.4     22.0   1061.9   2285.2   2337.3
+  12      490.3     58.8    144.1     28.0    567.6     17.9    124.0    634.9     87.6    384.2     22.0   1287.3   2559.4   2681.5
+  13      526.7     63.3    152.8     30.2    613.1     18.0    123.2    678.0     95.2    399.3     22.7   1353.3   2722.6   2843.8
+  14      562.7     64.2    150.3     30.9    671.4     19.2    123.3    685.0    100.9    407.4     23.5   1365.9   2838.7   3001.9
+  15      612.9     67.4    150.6     32.6    720.0     19.8    138.3    742.1    107.9    425.6     23.7   1456.7   3041.0   3221.8
+  16      649.2     67.8    150.9     33.9    736.6     19.5    157.4    818.5    116.1    535.6     29.0   1662.4   3314.6   3433.5
+  c_part(W) = t(W) / t(1) and share of the whole call
+  part        us W=1   us W=16     c(2)     c(4)     c(8)    c(16)  share W1 share W16
+  embed         74.1     649.2     1.49     2.36     4.32     8.76       12%       19%
+  norm          28.3      67.8     1.03     1.06     1.62     2.40        5%        2%
+  qkv           42.4     150.9     1.28     1.68     2.36     3.56        7%        4%
+  rope          11.3      33.9     1.08     1.30     1.86     3.00        2%        1%
+  attn         115.0     736.6     1.30     2.11     3.79     6.40       19%       21%
+  convert        8.1      19.5     1.08     1.36     1.84     2.39        1%        1%
+  o_proj        34.6     157.4     1.20     1.62     2.46     4.55        6%        5%
+  gate_up      101.2     818.5     1.45     2.60     4.40     8.09       16%       24%
+  geglu         15.5     116.1     1.39     2.16     3.90     7.49        2%        3%
+  down          58.7     535.6     1.51     2.45     4.54     9.12        9%       16%
+  out           15.8      29.0     1.00     0.98     1.33     1.84        3%        1%
+
+  wrote results/phase4/cw/cw_139662_parts.csv
+
+ALL PASS (correctness checks in [1])
+node: euler01.engr.wisc.edu  job: 139662  done 2026-12-03T17:55:30-06:00

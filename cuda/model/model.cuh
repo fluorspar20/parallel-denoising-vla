@@ -21,7 +21,9 @@
 #include "kernels/convert.cuh"
 #include "kernels/elementwise.cuh"
 #include "kernels/geglu.cuh"
+#include "kernels/gemm.cuh"
 #include "kernels/gemm_cublas.cuh"
+#include "kernels/gemm_tc.cuh"
 #include "kernels/rmsnorm.cuh"
 #include "kernels/rope.cuh"
 
@@ -49,6 +51,40 @@ enum class Precision { FP32, BF16 };
 inline const char* precision_name(Precision p) { return p == Precision::FP32 ? "fp32" : "bf16"; }
 
 using bf16 = __nv_bfloat16;
+
+// Which GEMM implementation forward() uses (Phase 4 c(W) comparison; cuBLAS is the default
+// and the GEMM of record).
+//   CuBLAS: cublasSgemm (fp32) / cublasGemmEx on tensor cores (bf16).
+//   Own:    our kernels: gemm_tiled<16> (fp32, Phase 1) for every fp32 GEMM, including the
+//           4 small embedding/output ones; gemm_tc_bf16 (bf16 tensor cores, Phase 4) for the
+//           per-layer GEMMs in BF16. Own bf16 split-K uses atomics: low bits vary run to run.
+enum class GemmImpl { CuBLAS, Own };
+inline const char* gemm_impl_name(GemmImpl g) { return g == GemmImpl::CuBLAS ? "cublas" : "own"; }
+
+// Parts of one forward() call, so a benchmark can time one kind of kernel on its own
+// (bench_cw [3]): forward(..., parts) issues only the launches of those parts, for every
+// layer. Its output is then meaningless; the default (kPartAll) is the normal call.
+enum FwdPart : unsigned {
+    kPartEmbed   = 1u << 0,   // action_in, time MLP (3 small GEMMs + bias/act + concat)
+    kPartNorm    = 1u << 1,   // the 2 RMSNorms per layer
+    kPartQKV     = 1u << 2,   // q/k/v projection GEMM(s)
+    kPartRope    = 1u << 3,
+    kPartAttn    = 1u << 4,
+    kPartConvert = 1u << 5,   // attention output -> bf16 (BF16 only)
+    kPartOProj   = 1u << 6,   // x += o @ wo
+    kPartGateUp  = 1u << 7,   // [gate | up] GEMM
+    kPartGeglu   = 1u << 8,
+    kPartDown    = 1u << 9,   // x += act @ w_down
+    kPartOut     = 1u << 10,  // final norm + action_out GEMM + bias
+    kPartAll     = (1u << 11) - 1,
+};
+constexpr int kNumFwdParts = 11;
+inline const char* fwd_part_name(int i) {
+    static const char* names[kNumFwdParts] = {"embed", "norm", "qkv", "rope", "attn", "convert",
+                                              "o_proj", "gate_up", "geglu", "down", "out"};
+    return names[i];
+}
+constexpr unsigned kPartGemms = kPartQKV | kPartOProj | kPartGateUp | kPartDown;
 
 enum class AttnKernel { Flash2, V3A, V3B };
 inline const char* attn_name(AttnKernel a) {
@@ -83,6 +119,7 @@ struct Model {
     DeviceBuffer rope_cos, rope_sin;   // [H, HD/2]
     Precision prec = Precision::FP32;   // which GEMM path forward() takes
     bool fuse_qkv = true;               // q, k, v in one GEMM (false: three GEMMs, for ablation)
+    GemmImpl gemm_impl = GemmImpl::CuBLAS;   // Own: our GEMMs everywhere (c(W) comparison)
     // Attention kernel: attn_small for W < attn_large_from_W, attn_large from there on.
     // Default: v3b at every W (measured faster than v3a at W = 1 too: 15.7 vs 21.7 us).
     // Keep both equal for headline numbers, so the sequential baseline (W = 1) and
@@ -223,8 +260,10 @@ using TraceFn = std::function<void(const std::string& name, const float* dev, si
 // the time-embedding table (step s of the stack uses temb row s).
 // Everything is issued on `stream` (cuBLAS too), so the call can be captured
 // into a CUDA Graph. `trace` copies to the host, so it must be empty while capturing.
+// `parts` (FwdPart bits) is for timing single kinds of kernels; keep the default otherwise.
 inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb, float* v_out,
-                    int W, const TraceFn& trace = nullptr, cudaStream_t s = 0) {
+                    int W, const TraceFn& trace = nullptr, cudaStream_t s = 0,
+                    unsigned parts = kPartAll) {
     const ModelConfig& c = m.c;
     if (W > ws.max_W) {
         std::fprintf(stderr, "forward: W=%d > workspace max_W=%d\n", W, ws.max_W);
@@ -233,15 +272,24 @@ inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb
     const int rows = W * c.H;
     cublasHandle_t hb = m.cublas;
     CUBLAS_CHECK(cublasSetStream(hb, s));
+    const bool own = m.gemm_impl == GemmImpl::Own;
+    auto on = [&](unsigned p) { return (parts & p) != 0u; };
+    // fp32 GEMM C = A @ B (+ C if beta = 1), with the chosen implementation.
+    auto gemm32 = [&](const float* A, const float* B, float* C, int M, int N, int K, float beta) {
+        if (own) gemm_tiled<16>(A, B, nullptr, C, M, N, K, s, beta);
+        else gemm_cublas(hb, A, B, C, M, N, K, beta);
+    };
 
     // ---- embedding: x = time_mlp_out(silu(time_mlp_in([action_in(x_t) | temb]))) ----
-    gemm_cublas(hb, x_t, m.action_in_w.ptr, ws.h.ptr, rows, c.D, c.A);       // a = x_t @ W + b
-    bias_act(ws.h.ptr, m.action_in_b.ptr, rows, c.D, Act::None, s);
-    concat_temb(ws.h.ptr, temb, ws.h2.ptr, rows, c.H, c.D, s);               // [a | temb]
-    gemm_cublas(hb, ws.h2.ptr, m.time_in_w.ptr, ws.h.ptr, rows, c.D, 2 * c.D);
-    bias_act(ws.h.ptr, m.time_in_b.ptr, rows, c.D, Act::Silu, s);
-    gemm_cublas(hb, ws.h.ptr, m.time_out_w.ptr, ws.x.ptr, rows, c.D, c.D);
-    bias_act(ws.x.ptr, m.time_out_b.ptr, rows, c.D, Act::None, s);
+    if (on(kPartEmbed)) {
+        gemm32(x_t, m.action_in_w.ptr, ws.h.ptr, rows, c.D, c.A, 0.f);      // a = x_t @ W + b
+        bias_act(ws.h.ptr, m.action_in_b.ptr, rows, c.D, Act::None, s);
+        concat_temb(ws.h.ptr, temb, ws.h2.ptr, rows, c.H, c.D, s);           // [a | temb]
+        gemm32(ws.h2.ptr, m.time_in_w.ptr, ws.h.ptr, rows, c.D, 2 * c.D, 0.f);
+        bias_act(ws.h.ptr, m.time_in_b.ptr, rows, c.D, Act::Silu, s);
+        gemm32(ws.h.ptr, m.time_out_w.ptr, ws.x.ptr, rows, c.D, c.D, 0.f);
+        bias_act(ws.x.ptr, m.time_out_b.ptr, rows, c.D, Act::None, s);
+    }
     if (trace) trace("embed", ws.x.ptr, size_t(rows) * c.D);
 
     // Layer GEMM in the model's precision: C (fp32) = A @ B, or C += A @ B if beta = 1.
@@ -249,8 +297,9 @@ inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb
     const bool h16 = m.prec == Precision::BF16;
     auto gemm = [&](const float* A32, const bf16* A16, const DeviceBuffer& B32,
                     const DeviceArray<bf16>& B16, float* C, int N, int K, float beta) {
-        if (h16) gemm_cublas_ex(hb, A16, B16.ptr, C, rows, N, K, CUDA_R_16BF, CUBLAS_COMPUTE_32F, beta);
-        else gemm_cublas(hb, A32, B32.ptr, C, rows, N, K, beta);
+        if (h16 && own) gemm_tc_bf16(A16, B16.ptr, C, rows, N, K, beta, s);
+        else if (h16) gemm_cublas_ex(hb, A16, B16.ptr, C, rows, N, K, CUDA_R_16BF, CUBLAS_COMPUTE_32F, beta);
+        else gemm32(A32, B32.ptr, C, rows, N, K, beta);
     };
     const int QKV = c.QD() + 2 * c.HD;
     const size_t layer_pre = size_t(c.P) * c.HD;
@@ -258,28 +307,34 @@ inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb
     for (int l = 0; l < c.L; ++l) {
         const LayerWeights& w = m.layers[l];
         // ---- attention ----
-        if (h16) rmsnorm(ws.x.ptr, w.attn_norm.ptr, ws.xn_h.ptr, rows, c.D, c.eps, s);  // -> bf16
-        else     rmsnorm(ws.x.ptr, w.attn_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
+        if (on(kPartNorm)) {
+            if (h16) rmsnorm(ws.x.ptr, w.attn_norm.ptr, ws.xn_h.ptr, rows, c.D, c.eps, s);  // -> bf16
+            else     rmsnorm(ws.x.ptr, w.attn_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
+        }
         float *q, *k, *v;
         int ldq, ldkv;   // row strides of q and of k/v
         if (m.fuse_qkv) {
             // One GEMM -> qkv [rows, QD + 2 HD]; each row is [q (NH*HD) | k (HD) | v (HD)].
-            gemm(ws.xn.ptr, ws.xn_h.ptr, w.w_qkv, w.w_qkv_h, ws.qkv.ptr, QKV, c.D, 0.f);
+            if (on(kPartQKV))
+                gemm(ws.xn.ptr, ws.xn_h.ptr, w.w_qkv, w.w_qkv_h, ws.qkv.ptr, QKV, c.D, 0.f);
             q = ws.qkv.ptr;
             k = q + c.QD();
             v = k + c.HD;
             ldq = ldkv = QKV;
         } else {
-            gemm(ws.xn.ptr, ws.xn_h.ptr, w.wq, w.wq_h, ws.q.ptr, c.QD(), c.D, 0.f);
-            gemm(ws.xn.ptr, ws.xn_h.ptr, w.wk, w.wk_h, ws.k.ptr, c.HD, c.D, 0.f);
-            gemm(ws.xn.ptr, ws.xn_h.ptr, w.wv, w.wv_h, ws.v.ptr, c.HD, c.D, 0.f);
+            if (on(kPartQKV)) {
+                gemm(ws.xn.ptr, ws.xn_h.ptr, w.wq, w.wq_h, ws.q.ptr, c.QD(), c.D, 0.f);
+                gemm(ws.xn.ptr, ws.xn_h.ptr, w.wk, w.wk_h, ws.k.ptr, c.HD, c.D, 0.f);
+                gemm(ws.xn.ptr, ws.xn_h.ptr, w.wv, w.wv_h, ws.v.ptr, c.HD, c.D, 0.f);
+            }
             q = ws.q.ptr;  k = ws.k.ptr;  v = ws.v.ptr;
             ldq = c.QD();  ldkv = c.HD;
         }
-        rope_qk_ld(q, ldq, k, ldkv, m.rope_cos.ptr, m.rope_sin.ptr, rows, c.NH, c.HD, c.H, s);
+        if (on(kPartRope))
+            rope_qk_ld(q, ldq, k, ldkv, m.rope_cos.ptr, m.rope_sin.ptr, rows, c.NH, c.HD, c.H, s);
         const float* lpk = m.prefix_k.ptr + l * layer_pre;
         const float* lpv = m.prefix_v.ptr + l * layer_pre;
-        switch (W < m.attn_large_from_W ? m.attn_small : m.attn_large) {
+        if (on(kPartAttn)) switch (W < m.attn_large_from_W ? m.attn_small : m.attn_large) {
             case AttnKernel::Flash2:
                 attention_flash2_ld(q, ldq, k, v, ldkv, lpk, lpv, ws.att.ptr, W, c.H, c.NH, c.HD,
                                     c.P, s);
@@ -293,21 +348,31 @@ inline void forward(Model& m, Workspace& ws, const float* x_t, const float* temb
                                  c.H, c.NH, c.HD, c.P, s);
                 break;
         }
-        if (h16) convert(ws.att.ptr, ws.att_h.ptr, size_t(rows) * c.QD(), s);       // -> bf16
-        gemm(ws.att.ptr, ws.att_h.ptr, w.wo, w.wo_h, ws.x.ptr, c.D, c.QD(), 1.f);     // x += o @ wo
+        if (h16 && on(kPartConvert))
+            convert(ws.att.ptr, ws.att_h.ptr, size_t(rows) * c.QD(), s);                // -> bf16
+        if (on(kPartOProj))
+            gemm(ws.att.ptr, ws.att_h.ptr, w.wo, w.wo_h, ws.x.ptr, c.D, c.QD(), 1.f);  // x += o @ wo
         // ---- MLP (GeGLU) ----
-        if (h16) rmsnorm(ws.x.ptr, w.mlp_norm.ptr, ws.xn_h.ptr, rows, c.D, c.eps, s);
-        else     rmsnorm(ws.x.ptr, w.mlp_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
-        gemm(ws.xn.ptr, ws.xn_h.ptr, w.w_gu, w.w_gu_h, ws.gu.ptr, 2 * c.F, c.D, 0.f); // [gate|up]
-        if (h16) geglu(ws.gu.ptr, ws.gu.ptr + c.F, 2 * c.F, ws.act_h.ptr, rows, c.F, s);
-        else     geglu(ws.gu.ptr, ws.gu.ptr + c.F, 2 * c.F, ws.act.ptr, rows, c.F, s);
-        gemm(ws.act.ptr, ws.act_h.ptr, w.w_down, w.w_down_h, ws.x.ptr, c.D, c.F, 1.f); // x += ...
+        if (on(kPartNorm)) {
+            if (h16) rmsnorm(ws.x.ptr, w.mlp_norm.ptr, ws.xn_h.ptr, rows, c.D, c.eps, s);
+            else     rmsnorm(ws.x.ptr, w.mlp_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
+        }
+        if (on(kPartGateUp))
+            gemm(ws.xn.ptr, ws.xn_h.ptr, w.w_gu, w.w_gu_h, ws.gu.ptr, 2 * c.F, c.D, 0.f);  // [gate|up]
+        if (on(kPartGeglu)) {
+            if (h16) geglu(ws.gu.ptr, ws.gu.ptr + c.F, 2 * c.F, ws.act_h.ptr, rows, c.F, s);
+            else     geglu(ws.gu.ptr, ws.gu.ptr + c.F, 2 * c.F, ws.act.ptr, rows, c.F, s);
+        }
+        if (on(kPartDown))
+            gemm(ws.act.ptr, ws.act_h.ptr, w.w_down, w.w_down_h, ws.x.ptr, c.D, c.F, 1.f);  // x += ...
         if (trace) trace("layer" + std::to_string(l) + ".out", ws.x.ptr, size_t(rows) * c.D);
     }
 
-    rmsnorm(ws.x.ptr, m.final_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
-    gemm_cublas(hb, ws.xn.ptr, m.action_out_w.ptr, v_out, rows, c.A, c.D);
-    bias_act(v_out, m.action_out_b.ptr, rows, c.A, Act::None, s);
+    if (on(kPartOut)) {
+        rmsnorm(ws.x.ptr, m.final_norm.ptr, ws.xn.ptr, rows, c.D, c.eps, s);
+        gemm32(ws.xn.ptr, m.action_out_w.ptr, v_out, rows, c.A, c.D, 0.f);
+        bias_act(v_out, m.action_out_b.ptr, rows, c.A, Act::None, s);
+    }
     if (trace) trace("velocity", v_out, size_t(rows) * c.A);
 }
 

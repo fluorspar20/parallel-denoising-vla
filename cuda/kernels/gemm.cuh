@@ -1,7 +1,8 @@
 // GEMM: C[M,N] = A[M,K] @ B[K,N] (+ bias[N]).  All matrices row-major fp32.
 //   A = activations (M = tokens: 50 per denoising step, 50*W when batching W steps)
 //   B = weights, stored [in, out] = [K, N] (see reference/model.py)
-//   bias may be nullptr.
+//   bias may be nullptr. gemm_tiled also takes beta: C = A @ B + bias + beta * C
+//   (beta = 1 is the model's residual add, x += o @ wo; beta = 0 never reads C).
 #pragma once
 
 #include "common.cuh"
@@ -58,7 +59,7 @@ inline void gemm_naive(const float* A, const float* B, const float* bias, float*
 template <int TILE>
 __global__ void gemm_tiled_kernel(const float* __restrict__ A, const float* __restrict__ B,
                                   const float* __restrict__ bias, float* __restrict__ C,
-                                  int M, int N, int K) {
+                                  int M, int N, int K, float beta) {
     __shared__ float As[TILE][TILE];
     __shared__ float Bs[TILE][TILE];
 
@@ -82,16 +83,17 @@ __global__ void gemm_tiled_kernel(const float* __restrict__ A, const float* __re
         __syncthreads();   // wait until everyone is done before overwriting the tile
     }
     if (m < M && n < N) {
-        C[m * N + n] = acc + (bias ? bias[n] : 0.f);
+        const float out = acc + (bias ? bias[n] : 0.f);
+        C[m * N + n] = beta == 0.f ? out : out + beta * C[m * N + n];
     }
 }
 
 template <int TILE = 16>
 inline void gemm_tiled(const float* A, const float* B, const float* bias, float* C,
-                       int M, int N, int K, cudaStream_t stream = 0) {
+                       int M, int N, int K, cudaStream_t stream = 0, float beta = 0.f) {
     static_assert(TILE * TILE <= 1024, "too many threads per block");
     const dim3 block(TILE, TILE);
     const dim3 grid((N + TILE - 1) / TILE, (M + TILE - 1) / TILE);
-    gemm_tiled_kernel<TILE><<<grid, block, 0, stream>>>(A, B, bias, C, M, N, K);
+    gemm_tiled_kernel<TILE><<<grid, block, 0, stream>>>(A, B, bias, C, M, N, K, beta);
     CUDA_CHECK_LAUNCH();
 }
