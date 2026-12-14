@@ -1,0 +1,635 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cite}
+
+\graphicspath{{figures/}}
+\newcommand{\tms}{\ensuremath{\times}}
+
+\begin{document}
+
+\title{Running the Denoising Steps of a Robot Action Model in Parallel on a GPU with Picard Iteration}
+
+\author{
+\IEEEauthorblockN{Amogh Dixit, Khyathi Vagolu, Lekha Ravichandran, Maithil Mehta, Shivam Mittal}
+\IEEEauthorblockA{ECE/CS 759: High Performance Computing for Applications in Engineering\\
+University of Wisconsin--Madison}
+}
+
+\maketitle
+
+\begin{abstract}
+Vision-language-action (VLA) models such as $\pi_0$ produce robot actions by running a small
+transformer, the action expert, $d = 10$ times in a row. Each run depends on the previous one, so at
+batch size 1 the GPU is mostly idle. We tested whether these 10 steps can instead be computed as a few
+batched network calls using Picard iteration and a prefix sum, all in our own CUDA code. The speedup of
+this method is $d / (R \cdot c(W))$, where $R$ is the number of rounds Picard needs and $c(W)$ is the
+cost of one call that evaluates $W$ steps together, relative to a single step. We built a profiled
+sequential baseline (5.29~ms per action chunk on a small model, 2.12\tms{} faster than our first
+version), measured $R$ in PyTorch on a trained $\pi_0$ model and real robot data, implemented Picard
+in CUDA, added an OpenMP CPU baseline for the small kernels, and repeated the study at the real
+$\pi_0$ size. Stacking is cheap ($c(5) = 1.70$), but Picard needs 5 to 8 rounds at $d = 10$. Plain
+Picard therefore gives at most 1.24\tms{} to 1.28\tms{} at a loose tolerance and about 1.0\tms{} when every
+answer must stay accurate. Starting from the previous answer can reach 3.6\tms{}, but only 1.1\tms{} to
+1.25\tms{} remains when every frame must stay within 1\% error. The largest real gain came from kernel
+work: a new tensor-core attention kernel made the sequential $\pi_0$-size sampler 3.1\tms{} faster.
+\end{abstract}
+
+\section{Introduction}
+
+A VLA model looks at camera images, the robot's state and a text instruction, and outputs the next
+50 robot actions at once (an \emph{action chunk}). In $\pi_0$~\cite{pi0}, a 3B-parameter
+vision-language model (PaliGemma~\cite{paligemma}) first encodes the images and the instruction.
+Then a smaller transformer of about 300M parameters, the \emph{action expert}, turns random noise into
+the action chunk in $d = 10$ denoising steps using flow matching~\cite{flowmatching}. Each step is one
+full pass through the action expert, and step $k+1$ needs the result of step $k$. At batch size 1
+each pass is small, so most of the GPU waits.
+
+Picard iteration offers a way around this order. Instead of waiting for each step, we guess the
+states of the next $W$ steps, evaluate all of them in one batched network call, correct the guesses
+with a prefix sum, and repeat until the guesses stop changing. This idea was shown to speed up image
+diffusion models with hundreds of steps~\cite{paradigms}. Our question was whether it also works for
+a VLA action expert with only 10 steps, in our own CUDA kernels, measured against a fair baseline.
+
+We split the work into five phases:
+\begin{enumerate}
+\item A correct and profiled sequential CUDA baseline.
+\item The number of Picard rounds $R$, measured in PyTorch on random weights and on a trained $\pi_0$.
+\item Picard iteration in CUDA, timed against the baseline.
+\item The cost of stacking steps across many settings, our own tensor-core GEMM, and an OpenMP CPU
+baseline for the scan and reduction kernels.
+\item The whole study repeated at the real $\pi_0$ size with real weights and real robot data.
+\end{enumerate}
+
+The short answer is that plain Picard iteration does not give a useful speedup at $d = 10$. The
+reasons are measurable, and the kernel work done to answer the question made the sequential model
+itself much faster.
+
+\section{Problem Formulation}
+
+\subsection{The sequential sampler}
+
+The action expert computes a velocity $v(x, t)$ for a noisy action chunk $x$ of shape
+$H \times A = 50 \times 32$ (only 7 of the 32 dimensions are real robot actions, the rest are
+padding). Sampling starts from Gaussian noise $x_0$ at $t = 1$ and takes $d$ Euler steps towards
+$t = 0$ with step size $\Delta t = -1/d$:
+\begin{equation}
+x_{k+1} = x_k + \Delta t \, v(x_k, t_k), \qquad k = 0, \dots, d-1.
+\label{eq:euler}
+\end{equation}
+The final state $x_d$ is the action chunk. The vision-language prefix is computed once per chunk and
+stays fixed during the 10 steps. Each step attends to it through cached keys and values (the
+\emph{prefix K/V}).
+
+\subsection{Picard iteration with a sliding window}
+
+Unrolling (\ref{eq:euler}) from a known state $x_s$ gives
+$x_k = x_s + \Delta t \sum_{j=s}^{k-1} v(x_j, t_j)$. Picard iteration uses this as an update rule.
+Given guesses $x_j^{r}$ from round $r$, the next round computes
+\begin{equation}
+x_k^{r+1} = x_s + \Delta t \sum_{j=s}^{k-1} v(x_j^{r}, t_j), \qquad s < k \le s + W.
+\label{eq:picard}
+\end{equation}
+The $W$ velocities on the right side do not depend on each other, so they can be computed in one
+\emph{stacked} network call over $W$ states. The sum is a prefix sum over the step axis.
+
+We use a sliding window of $W$ steps that starts at $s = 0$. Step $k$ is accepted when two
+successive rounds agree on it:
+\begin{equation}
+\mathrm{err}_k = \frac{\max \lvert x_k^{r+1} - x_k^{r} \rvert}{\mathrm{std}(x_0)} < \mathrm{tol}.
+\end{equation}
+The window then moves to the first step that is not yet accepted. With $W = 1$ this is exactly the
+sequential sampler. A step only counts as done after a round confirms it, so even a perfect first
+guess needs at least $\lceil d/W \rceil$ rounds.
+
+\subsection{Cost model}
+
+Let $R$ be the total number of stacked calls until all $d$ steps are accepted, counting the final
+call that only confirms convergence. Let $c(W)$ be the time of one call with $W$ stacked states
+divided by the time of one single call. Ignoring the small cost of the prefix sum and the check,
+\begin{equation}
+\text{speedup} = \frac{d}{R \cdot c(W)}.
+\label{eq:speedup}
+\end{equation}
+Picard pays off only if $R \cdot c(W) < d = 10$. The two factors come from different places. $R$
+depends on the model and the tolerance, not on the hardware. $c(W)$ depends on how well our kernels
+use the GPU when they process $W$ states at once.
+
+\subsection{Scope}
+
+We use batch size 1 (one robot, one observation per chunk). With large batches the GPU is already
+busy and stacking steps gains little. Picard only speeds up the action expert. The vision-language
+prefix runs once per chunk and is not affected, so we report the whole-model effect separately. Every
+speedup is measured against the fastest sequential sampler built from the same kernels, and we report
+absolute times as well as ratios.
+
+\section{Algorithms and Implementation}
+
+\subsection{Reference model and data}
+
+We wrote a PyTorch version of a $\pi_0$-style action expert (\texttt{reference/model.py}) with RMS
+normalization~\cite{rmsnorm}, rotary position embeddings (RoPE)~\cite{rope}, multi-query
+attention~\cite{mqa} (8 query heads sharing one key/value head) and a GeGLU feed-forward
+layer~\cite{glu}. It serves as the answer key for every CUDA kernel. We used two sizes:
+\begin{itemize}
+\item \textbf{Small} (Phases 1 to 4): width 512, 8 layers, MLP width 2048, prefix of 128 tokens,
+30.7M parameters, random weights.
+\item \textbf{$\pi_0$ size} (Phase 5): width 1024, 18 layers, MLP width 4096, head dimension 256,
+about 300M parameters, with the real weights of \texttt{lerobot/pi0\_libero\_base} from
+LeRobot~\cite{lerobot}.
+\end{itemize}
+The robot data come from LIBERO~\cite{libero} (\texttt{lerobot/libero}), a simulated tabletop
+manipulation benchmark recorded at 10 frames per second, which this $\pi_0$ checkpoint was trained on.
+Each frame gives two camera images, an 8-number robot state and a task instruction. Phase 2 used 16
+frames spread over 16 episodes. Phase 5 used 4 frames from different episodes.
+
+\subsection{Sequential CUDA baseline}
+
+We built the model bottom up and checked each kernel against PyTorch and a CPU double-precision
+version before timing it:
+\begin{itemize}
+\item \textbf{GEMM}: our own naive and shared-memory tiled kernels, plus cuBLAS. Ours were 4 to 5
+times slower, so cuBLAS became the GEMM of record. We kept our kernels as a comparison.
+\item \textbf{RMSNorm, RoPE, GeGLU}: small elementwise and reduction kernels.
+\item \textbf{Attention}: a naive version, two FlashAttention-style versions~\cite{flashattn} with an
+online softmax, and two versions tuned with the Nsight Compute profiler. Version v3a splits the keys
+of one step across several thread groups and merges the partial softmax results exactly. This fixed
+the case of one step, where only about 8 of 48 possible warps per SM were active. Version v3b lets
+one warp serve all 8 heads of a token, which share the same keys, so each key read from shared memory
+is used 8 times. This fixed the stacked case, which was limited by shared-memory traffic.
+\end{itemize}
+On top of the kernels we used three model-level changes. CUDA Graphs record the roughly 150 GPU
+operations of a call once and replay them with one launch. A fused q/k/v projection replaces three
+small GEMMs with one. bf16 weights and inputs with fp32 accumulation halve the bytes read from memory.
+We measured the GPU roofline ourselves: 302~GB/s DRAM bandwidth, about 11 to 13.5~TFLOP/s in fp32
+and at least 53~TFLOP/s with bf16 tensor cores.
+
+\subsection{Picard iteration in PyTorch}
+
+\texttt{reference/picard.py} implements the sliding-window Picard method for any velocity function.
+It has 24 unit tests (for example, $W = 1$ equals the sequential sampler, and running $d$ rounds with
+tolerance 0 reproduces it). To measure $R$ on the trained model, we hooked LeRobot's own Euler loop
+for $\pi_0$. For each observation we keep the trained velocity function and call it from our Picard
+code. A self-check confirms on every frame that our $W = 1$ run is identical to LeRobot's sampler.
+
+We tested two kinds of first guesses. A \emph{cold start} copies the last accepted state into every
+new step. A \emph{warm start} uses the full denoising trajectory of the previous policy call, made
+some frames earlier with the same noise. We also tested two straight-line guesses from the noise to
+the previous action chunk.
+
+\subsection{Picard iteration in CUDA}
+
+Algorithm~\ref{alg:picard} shows one Picard round on the GPU. The stacked call is the model's normal
+forward pass with $W$ states. All $W$ states share the same prefix K/V, and each state has its own
+time embedding and its own attention over the 50 action tokens. Steps 3 to 5 run in a single fused
+kernel (\texttt{picard\_update}) that does the prefix sum, writes the new states, computes the
+per-step change and finds how far the window can move. We also wrote a separate scan kernel (serial
+per column and Hillis--Steele~\cite{hillis}) and separate reduction kernels, and tested each one alone.
+
+\begin{algorithm}[t]
+\caption{One Picard round on the GPU}
+\label{alg:picard}
+\begin{algorithmic}[1]
+\Require window start $s$, end $e = \min(s + W, d)$, states $x_s, \dots, x_e$
+\State fill states no round has reached yet with a copy of the last state
+\State $v_j \gets v(x_j, t_j)$ for $j = s, \dots, e-1$ \Comment{one stacked call}
+\State $x_k^{\mathrm{new}} \gets x_s + \Delta t \sum_{j=s}^{k-1} v_j$ for $k = s+1, \dots, e$ \Comment{prefix sum}
+\State $\mathrm{err}_k \gets \max \lvert x_k^{\mathrm{new}} - x_k^{\mathrm{old}} \rvert / \mathrm{std}(x_0)$
+\State $a \gets$ number of leading steps with $\mathrm{err}_k < \mathrm{tol}$, at least 1
+\State copy $a$ (4 bytes) to the CPU and set $s \gets s + a$
+\end{algorithmic}
+\end{algorithm}
+
+The window position depends on the result of each round, so the CPU must know it before the next
+round. We record one CUDA Graph per window start and do one 4-byte copy and synchronization per round.
+The sampler also runs in an eager mode without graphs, and the two modes give bit-identical results.
+
+Fig.~\ref{fig:schematic} shows a real run from Phase 2. The window moves forward by only one step in
+most rounds, so this run needs 6 stacked calls instead of the ideal 2.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig_schematic.pdf}
+\caption{Sequential sampling compared with a real Picard run (trained $\pi_0$, LIBERO frame 0,
+$W = 5$, tolerance $10^{-2}$). Each orange block is a step evaluated in that round's single stacked
+call. A step turns blue once two rounds agree on it. The window advances only one step in each of
+the first three rounds, so the run takes $R = 6$ calls instead of the ideal 2.}
+\label{fig:schematic}
+\end{figure*}
+
+\subsection{The real \texorpdfstring{$\pi_0$}{pi0} size and a tensor-core attention kernel}
+
+To run at the real size, we first made our reference expert match LeRobot's $\pi_0$ exactly. This
+needed three changes. The robot-state token's keys and values do not depend on $x$, so they are
+computed once and added to the prefix. Padded prompt tokens are dropped. RoPE positions start after
+the valid prefix. After these changes our sampler matches LeRobot's to a worst relative error of
+$7.8 \times 10^{-6}$ on 4 real frames. An export script writes the real weights and, for each frame,
+the prefix K/V (526 to 534 tokens), the noise and a reference trajectory. The CUDA model loads them
+without changes.
+
+The first measurement at this size showed that attention took 73\% of a single call and 86\% of a
+call with $W = 5$. All our attention kernels reached only 0.6 to 0.9~TFLOP/s at head dimension 256.
+We therefore wrote a tensor-core attention (\texttt{tc}) from cuBLAS GEMMs and a softmax kernel.
+Because the 8 query heads share one key/value head, the prefix scores of all $W$ steps and all heads
+form a single matrix product of size $[W \cdot 50 \cdot 8, 256] \times [256, P]$, where $P$ is the
+prefix length. The scores against the step's own 50 tokens use a batched GEMM, and two more GEMMs
+multiply by the values. In isolation \texttt{tc} is 11 to 24 times faster than the old kernel.
+
+\subsection{OpenMP CPU baseline}
+
+The course also covers CPU parallelism, so we wrote CPU versions of the Picard prefix sum and the
+two reductions (the per-step maximum change and the standard deviation of $x_0$) with OpenMP and
+AVX-512 SIMD. They have the same interface and give the same results as the GPU kernels. OpenMP
+results equal the serial results at every thread count. We timed them at our real size
+($n = 1600$ values per step) and at a large size ($n = 2^{20}$).
+
+\subsection{How we measured}
+
+\begin{itemize}
+\item \textbf{Correct before fast.} Each kernel was checked against PyTorch and a CPU double version
+on awkward shapes (tolerance $10^{-5}$ per kernel and $10^{-4}$ for the whole model in fp32,
+$5 \times 10^{-2}$ in bf16).
+\item \textbf{One GPU model.} All timings use the regular NVIDIA RTX 4000 Ada (48 SMs, 40~MiB L2) on
+the Euler cluster. A slower small-form-factor card shares the same scheduler label, and our scripts
+stop timing runs that land on it.
+\item \textbf{Medians.} Run-to-run noise was 5 to 15\%, so we report medians of repeated runs and
+compare numbers from the same job.
+\item \textbf{Fair baseline.} Picard is always compared with the sequential sampler that uses the
+same kernels. We learned this the hard way. On our first baseline the best-case Picard speedup looked
+like 1.79\tms{}, and it fell to 1.62\tms{} once the baseline used CUDA Graphs.
+\end{itemize}
+
+\section{Experimental Results}
+
+\subsection{Sequential baseline}
+
+Fig.~\ref{fig:ladder} shows how the sequential small model got faster. CUDA Graphs saved only 7\%,
+which showed that the GPU, not the CPU, was the limit. bf16 gave 1.41\tms{} because the calls are
+limited by reading weights. The two attention kernels together took the bf16 sampler from 6.76~ms to
+5.29~ms. The final baseline is 2.12\tms{} faster than the first version, and the fp32 version runs
+within 1.95\tms{} of the memory-bound ideal.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_ladder.pdf}
+\caption{Time per action chunk (10 sequential steps) on the small model as each optimization was
+added. Grey bars are fp32, blue bars are bf16 with fp32 accumulation. The fp32 + CUDA Graphs bar
+shows the middle of the measured 10.3 to 10.8~ms.}
+\label{fig:ladder}
+\end{figure}
+
+\subsection{Cost of stacking, \texorpdfstring{$c(W)$}{c(W)}}
+
+Fig.~\ref{fig:cw}a shows $c(W)$ on the small model. With bf16 and cuBLAS, 5 stacked steps cost only
+1.68 times one step, and each extra step adds about 0.2 of a call. Stacking is cheap because the
+weights are read once for all $W$ states. Attention causes 40\% of the growth, because its work grows
+with every stacked step and it has no weights to share. Our own bf16 tensor-core GEMM (WMMA, 64x64
+tiles, split-K for small inputs) is within 13\% of cuBLAS at $W = 1$ in the model, but 1.4 to 2 times
+slower for $W \geq 3$, where the GEMMs become compute-bound. fp32 stacks much worse.
+
+From (\ref{eq:speedup}), Picard breaks even only if $R \leq 5.9$ at $W = 5$ or $R \leq 3.5$ at
+$W = 10$.
+
+Fig.~\ref{fig:cw}b shows the $\pi_0$ size. With the old attention kernel, $c(5) = 3.08$, so stacking
+saved little. With the tensor-core attention, $c(5) = 1.70$, the same as on the small model. The jump
+at $W = 8$ comes from cuBLAS switching algorithms.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig_cw.pdf}
+\caption{Cost of one call with $W$ stacked steps relative to a single step (bf16 unless noted, CUDA
+Graphs). (a) Small model, all eight $W$ values timed together in one job, median of 7 samples. (b)
+$\pi_0$ size with real weights and prefix, with the old attention kernel and with the new
+tensor-core attention. The dotted line is the cost of $W$ separate calls.}
+\label{fig:cw}
+\end{figure*}
+
+\subsection{Rounds needed, \texorpdfstring{$R$}{R}}
+
+Fig.~\ref{fig:rounds} and Table~\ref{tab:rounds} show the rounds measured on the trained $\pi_0$ over
+16 LIBERO frames, starting from noise. Picard needs 5 to 8 rounds, not the 2 that the best case
+assumed. The predicted speedup is at most about 1.2\tms{} to 1.3\tms{} at the loosest tolerance and about
+1.0\tms{} to 1.1\tms{} at tolerances we would actually use. The random-weight model gave almost the same
+rounds. This was our go/no-go check for plain Picard at $d = 10$, and the GPU results below confirm
+the no-go.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig_rounds.pdf}
+\caption{Phase 2, trained $\pi_0$ (\texttt{pi0\_libero\_base}), 16 LIBERO frames, start from noise,
+$d = 10$, medians over frames. (a) Rounds needed. The $W = 5$ and $W = 10$ lines overlap. (b) Speedup
+predicted from (\ref{eq:speedup}) with $c(W)$ from Phase 1. The dashed line is no gain.}
+\label{fig:rounds}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{Median rounds $R$ and predicted speedup on trained $\pi_0$ (16 frames, start from noise)}
+\label{tab:rounds}
+\begin{tabular}{lccc}
+\toprule
+tolerance & $W = 2$ & $W = 5$ & $W = 10$ \\
+\midrule
+$10^{-1}$ & $R = 7$, 1.26\tms{} & $R = 5.5$, 1.20\tms{} & $R = 5.5$, 0.94\tms{} \\
+$3 \times 10^{-2}$ & $R = 8$, 1.12\tms{} & $R = 6$, 1.09\tms{} & $R = 6$, 0.84\tms{} \\
+$10^{-2}$ & $R = 8$, 1.11\tms{} & $R = 7$, 0.96\tms{} & $R = 7$, 0.75\tms{} \\
+$10^{-3}$ & $R = 9$, 1.00\tms{} & $R = 8$, 0.82\tms{} & $R = 8$, 0.65\tms{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Why so many rounds.} We expected the trained model to need fewer rounds, because flow
+matching is trained towards straight paths from noise to action. The trained paths are indeed much
+straighter. The lowest cosine between the first velocity and later velocities along the path is 0.62
+for $\pi_0$ and about 0.1 for random weights. The velocity is also less sensitive to the state (0.66
+against 1.98). Even so, the straightest frames still need 7 to 8 rounds. What decides $R$ is how
+strongly $v$ depends on $x$ over the whole path. Roughly, the error after $r$ full rounds behaves like
+$(LT)^r / r!$, where $L$ is the Lipschitz constant of $v$ and $T = 1$ is the integration time. With
+$LT \approx 1$, reaching a tolerance of $10^{-2}$ to $10^{-3}$ takes 5 to 7 rounds whether or not the
+path is straight. Picard helps when $d$ is in the hundreds, as in image diffusion~\cite{paradigms} or
+Diffusion Policy~\cite{diffpolicy}. Flow-matching VLAs use only 10 steps on purpose, which leaves
+little room. On the random model, the best predicted speedup at tolerance $10^{-2}$ rises only from
+1.11\tms{} at $d = 10$ to 1.26\tms{} at $d = 20$.
+
+\subsection{Plain Picard on the GPU}
+
+Table~\ref{tab:gpu} shows the CUDA Picard sampler on the small model. Graph mode is within about 3\%
+of the ideal time that counts only the network calls, so the prefix sum, check and synchronization
+are not the problem. In eager mode each round loses about 65~$\mu$s to kernel launches and 10~$\mu$s
+to the synchronization. The best result is 1.28\tms{} at tolerance $10^{-1}$, and 1.07\tms{} at
+$10^{-2}$. The CUDA sampler takes the same windows and advances as the PyTorch version in every round,
+and the states agree within $5 \times 10^{-6}$.
+
+\begin{table}[t]
+\centering
+\caption{Plain Picard on the GPU, small model, bf16. Sequential graph: 5.23~ms per chunk}
+\label{tab:gpu}
+\begin{tabular}{cccccc}
+\toprule
+tol & $W$ & $R$ & eager & graph & ideal \\
+\midrule
+$10^{-1}$ & 5 & 5 & 1.18\tms{} & \textbf{1.28\tms{}} & 1.32\tms{} \\
+$10^{-1}$ & 2 & 7 & 1.11\tms{} & 1.24\tms{} & 1.27\tms{} \\
+$10^{-2}$ & 2 & 8 & 0.96\tms{} & \textbf{1.07\tms{}} & 1.09\tms{} \\
+$10^{-2}$ & 5 & 6 & 0.94\tms{} & 1.02\tms{} & 1.05\tms{} \\
+$10^{-2}$ & 10 & 6 & 0.74\tms{} & 0.79\tms{} & 0.80\tms{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Warm start from the previous call}
+
+A robot calls the policy again after some frames, and consecutive answers are often similar. We ran
+this test offline on recorded LIBERO episodes. For a frame $i$ we ran the normal sampler, then started
+Picard on frame $i + \mathrm{gap}$ from frame $i$'s trajectory and compared it with the sequential
+answer on that frame. We used 8 starting frames and 2 noise seeds.
+
+Fig.~\ref{fig:warm} shows the result. When the policy is called every frame, the action chunk
+changes by only 0.3\% between calls, Picard often finishes in one round, and the predicted median
+speedup is 3.61\tms{}. On the GPU we measured 3.65\tms{} for this case ($W = 10$, $R = 1$, 1.44~ms per
+chunk), which confirms the prediction. The gain falls quickly as the actions change more. At 10
+frames apart the chunk changes by 8\% and the gain is gone. By default LeRobot calls $\pi_0$ every 50
+frames, where the warm start gives nothing. The straight-line guesses were no better than starting
+from noise.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_warmstart.pdf}
+\caption{Warm start on trained $\pi_0$. The x-axis gives the frames between two policy calls and how
+much the action chunk changes between them. Medians use tolerance $10^{-2}$ and the best $W$. The
+green points are the best median speedup whose worst frame stays within 1\% error on the 7 real
+action dimensions.}
+\label{fig:warm}
+\end{figure}
+
+\textbf{The accuracy problem.} The median hides bad frames. The stopping test checks whether the
+answer stopped changing, not whether it is right. A warm guess that is close but wrong can barely
+move in one round, so Picard accepts it. With the second noise seed, Picard stopped after one round
+with a 9 to 12\% error on 2 of 8 frames at a 1-frame gap. To keep every frame within 1\% of the correct answer, we needed the
+tightest tolerance we tested, $10^{-3}$. That adds rounds to every frame, so the speedup drops to
+1.25\tms{} at a 1-frame gap ($W = 3$) and 1.08\tms{} at a 5-frame gap ($W = 5$). At a 10-frame gap no
+setting met the limit. Stricter stopping rules, such as checking only the 7 real dimensions or
+requiring two rounds in a row to agree, did not fix this (Table~\ref{tab:safe}).
+
+\begin{table}[t]
+\centering
+\caption{Best median speedup on trained $\pi_0$ whose worst frame stays within the error limit
+(16 cases per gap, $W \in \{3, 5, 10\}$)}
+\label{tab:safe}
+\begin{tabular}{lcccc}
+\toprule
+worst error & from noise & gap 1 & gap 5 & gap 10 \\
+\midrule
+1\% & 0.94\tms{} & \textbf{1.25\tms{}} & 1.08\tms{} & none \\
+3\% & 0.94\tms{} & 1.25\tms{} & 1.36\tms{} & 0.96\tms{} \\
+10\% & 0.96\tms{} & 1.75\tms{} & 1.46\tms{} & 0.96\tms{} \\
+no limit & 0.72\tms{} & 3.61\tms{} & 1.35\tms{} & 0.96\tms{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The real \texorpdfstring{$\pi_0$}{pi0} size}
+
+With the old attention kernel, one call took 9.3~ms and the sequential chunk took 93.3~ms. Plain
+Picard was slower than sequential at every setting (0.89\tms{} at best). The new tensor-core attention
+brought one call to 3.06~ms, about 1.5 times the 2~ms needed just to stream 0.6~GB of weights, and the
+sequential chunk to 30.0~ms. This 3.1\tms{} gain comes from the kernel alone.
+
+Fig.~\ref{fig:pi0} shows the measured Picard speedup with the new kernel, against a sequential
+baseline that also uses it. The rounds are the same 5 to 8 as in Phase 2. The best result is 1.24\tms{}\
+at tolerance $10^{-1}$ ($W = 3$, $R = 6$). The cost model predicts $10 / (6 \cdot 1.34) = 1.24$\tms{},
+and it matches the measurement within 10\% for $W \leq 5$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_phase5.pdf}
+\caption{Measured Picard speedup at $\pi_0$ size (bf16, 4 LIBERO frames, start from noise, medians).
+Each kernel is compared with a sequential sampler using the same kernel (30.0~ms for \texttt{tc},
+93.3~ms for the old kernel).}
+\label{fig:pi0}
+\end{figure}
+
+\textbf{Accuracy.} Our bf16 sequential sampler differs from LeRobot's fp32 sampler by
+$3.6 \times 10^{-3}$ on the real action dimensions, which is the precision floor. The median Picard
+error stays near this floor. One of the four frames drifts at loose tolerances, with errors of 12\%
+at $10^{-1}$ and 2\% at $10^{-2}$. The old kernel shows the same drift on the same frame, so it comes
+from Picard and not from the new kernel. At settings where all four frames stay accurate, the speedup
+is 0.94\tms{} to 1.09\tms{}.
+
+\textbf{Warm start.} As a best case, we started Picard from the same frame's own sequential
+trajectory. This gave median speedups of 1.41\tms{} ($W = 2$), 2.47\tms{} ($W = 5$) and 3.22\tms{}\
+($W = 10$). A realistic warm start from the previous call was not repeated at this size.
+
+\subsection{Whole model}
+
+The vision-language prefix, run in LeRobot's PyTorch code, takes 167~ms in bf16, against 30~ms for
+our denoising loop (Fig.~\ref{fig:amdahl}). Picard's best 1.24\tms{} on the action expert changes the
+whole chunk by only 1.03\tms{}. The faster attention kernel alone shortened the whole chunk from 261~ms
+to 197~ms (1.32\tms{}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_amdahl.pdf}
+\caption{Whole-model time per action chunk at $\pi_0$ size in bf16. The prefix time comes from a
+separate PyTorch job and is the same in every bar.}
+\label{fig:amdahl}
+\end{figure}
+
+\subsection{OpenMP and the small kernels}
+
+Fig.~\ref{fig:openmp}a compares the CPU and the GPU at our real size. Here one CPU core with AVX-512
+finishes the scan and the reductions in 0.5 to 2.4~$\mu$s, while each GPU kernel takes 2.0 to
+2.7~$\mu$s, which is mostly its fixed launch cost. More than 4 threads made the CPU slower, because
+starting and joining threads cost more than the work. This is the reason Phase 3 fuses these steps
+into one GPU kernel. It does not mean they should run on the CPU, since the data live on the GPU and
+the whole update is at most 2\% of a Picard round.
+
+At $n = 2^{20}$ the GPU is 1.65 to 2.2 times faster than all 48 CPU cores, except when the data fit
+in the CPU's 256~MB L3 cache but not in the GPU's 40~MiB L2. OpenMP scales 4.7 to 16 times on 48
+cores (Fig.~\ref{fig:openmp}b). Work that fits in cache scales well until the thread start-up cost
+catches up. Work that streams from DRAM scales with the memory channels it can use. Two threads per
+core (SMT) did not help. SIMD gave 2 to 8 times on one core, and changing the loop order of the serial
+scan to unit stride gave 6.7 times on its own.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig_openmp.pdf}
+\caption{OpenMP CPU baseline for the Picard scan and reductions (AMD EPYC 9254, 2 sockets of 24
+cores, whole node). (a) At our size, the best CPU time over all thread counts against the GPU kernel.
+(b) Speedup over one core at $n = 2^{20}$. The last point is the best of 32 or 48 threads.}
+\label{fig:openmp}
+\end{figure*}
+
+\section{Discussion}
+
+\textbf{The cost model works.} In Phase 3 and Phase 5 the measured speedups match
+$d / (R \cdot c(W))$, and Picard's own overhead is at most 2\% of a round. Once we knew $R$ and
+$c(W)$, we could predict the result before building the GPU version.
+
+\textbf{$R$ comes from the model and $c(W)$ comes from the kernels.} $R$ stayed at 5 to 8 for random
+weights, trained weights, the small model and the $\pi_0$ size. $c(W)$ changed a lot with our kernels.
+With slow attention it was about $0.6 W$, and with a fast call it was 1.14 to 1.70 for $W = 2$ to 5,
+because the call is limited by streaming weights, which all stacked states share.
+
+\textbf{Break-even needs $R \cdot c(W) < 10$.} The best points we found are $R = 6$ with
+$c(3) = 1.34$ (product 8.0) and $R = 8$ with $c(2) = 1.14$ (product 9.1). That caps plain Picard near
+1.2\tms{}. A tighter tolerance adds 1 to 3 rounds and removes the gain.
+
+\textbf{The stopping rule decides the headline.} Picard's test measures change, not error. At loose
+tolerances it accepts some wrong answers, both from noise and from a warm start. A useful version
+would need a test that bounds the error, which we did not find.
+
+\textbf{Kernel work paid more than the algorithm.} The sequential sampler got 2.1\tms{} faster on the
+small model and 3.1\tms{} faster at $\pi_0$ size, while Picard added at most about 1.3\tms{} on top.
+Comparing Picard at $\pi_0$ size (24~ms) with the old 93~ms baseline would have suggested a 3.9\tms{}\
+speedup. The fair number, against the same kernels, is 1.24\tms{}.
+
+\section{Limitations and Future Work}
+
+\begin{itemize}
+\item All results use batch size 1 and one GPU model. The new attention kernel is bf16 only.
+\item Phase 2 used 16 frames and Phase 5 used 4 frames with one noise seed. More frames would show
+whether the drifting frame is rare or common.
+\item The warm start was tested offline on recorded episodes, not in closed loop on a robot, and at
+$\pi_0$ size only in its best case.
+\item The bf16 noise from stacking alone is about 0.7\% in velocity, which sets the tightest useful
+tolerance in our CUDA sampler near $10^{-2}$. The safe warm-start result used $10^{-3}$ in fp32, so it
+may be optimistic for bf16.
+\item The whole-model numbers combine a PyTorch prefix and our CUDA expert from separate jobs. A tuned
+prefix would make the expert a larger share of the time.
+\item Future work: a stopping test that bounds the error, a realistic warm start inside the CUDA
+sampler at $\pi_0$ size, and a fused attention kernel to lower $c(W)$ further.
+\end{itemize}
+
+\section{Conclusion}
+
+We tested whether the 10 denoising steps of a VLA action expert can run as a few batched calls on a
+GPU using Picard iteration. Stacking steps is cheap once the kernels are good, but the method needs 5
+to 8 rounds at $d = 10$, so plain Picard gives at most about 1.24\tms{} to 1.28\tms{} and about 1.0\tms{} when
+every answer must stay accurate. Starting from the previous answer helps only when the policy is
+called every few frames, and its safe speedup is 1.1\tms{} to 1.25\tms{}. Along the way, the profiling and
+kernel work made the sequential action expert 2.1\tms{} faster on our small model and 3.1\tms{} faster at
+the real $\pi_0$ size.
+
+\section*{Contributions of Each Team Member}
+
+\begin{itemize}
+\item \textbf{Maithil Mehta} (Phase 1): PyTorch reference model and data export, all CUDA kernels of
+the sequential model (GEMMs, RMSNorm, RoPE, attention versions up to v3b, GeGLU), the full forward
+pass and sampler, CUDA Graphs, bf16 path, fused q/k/v projection, profiling with Nsight Systems and
+Nsight Compute, and the roofline measurements.
+\item \textbf{Amogh Dixit} (Phase 2): Picard iteration in PyTorch with its tests, the convergence
+study on random weights, the setup that measures $R$ on the trained $\pi_0$ with LIBERO data, the
+warm-start experiment, and the stricter stopping rules.
+\item \textbf{Shivam Mittal} (Phase 3): the scan, reduction and fused Picard update kernels, the CUDA
+Picard sampler in eager and graph mode, its tests against the PyTorch rounds, the GPU benchmarks, and
+the warm start timed on the GPU.
+\item \textbf{Lekha Ravichandran} (Phase 4): the OpenMP and SIMD CPU baseline for the scan and
+reductions with its scaling study, the full $c(W)$ sweep with a per-kernel breakdown, and our own
+bf16 tensor-core GEMM.
+\item \textbf{Khyathi Vagolu} (Phase 5): the project proposal and plan, matching our model to the
+real $\pi_0$, exporting real weights and prefix data, running the CUDA model at $\pi_0$ size, the
+tensor-core attention kernel, the whole-model timing, and the consolidated results.
+\end{itemize}
+
+\begin{thebibliography}{99}
+
+\bibitem{pi0}
+K.~Black \emph{et al.}, ``$\pi_0$: A vision-language-action flow model for general robot control,''
+arXiv:2410.24164, 2024.
+
+\bibitem{paligemma}
+L.~Beyer \emph{et al.}, ``PaliGemma: A versatile 3B VLM for transfer,'' arXiv:2407.07726, 2024.
+
+\bibitem{flowmatching}
+Y.~Lipman, R.~T.~Q. Chen, H.~Ben-Hamu, M.~Nickel, and M.~Le, ``Flow matching for generative
+modeling,'' in \emph{Proc. ICLR}, 2023.
+
+\bibitem{paradigms}
+A.~Shih, S.~Belkhale, S.~Ermon, D.~Sadigh, and N.~Anari, ``Parallel sampling of diffusion models,''
+in \emph{Proc. NeurIPS}, 2023.
+
+\bibitem{lerobot}
+R.~Cadene \emph{et al.}, ``LeRobot: State-of-the-art machine learning for real-world robotics in
+PyTorch,'' \url{https://github.com/huggingface/lerobot}, 2024.
+
+\bibitem{libero}
+B.~Liu \emph{et al.}, ``LIBERO: Benchmarking knowledge transfer for lifelong robot learning,'' in
+\emph{Proc. NeurIPS Datasets and Benchmarks Track}, 2023.
+
+\bibitem{diffpolicy}
+C.~Chi \emph{et al.}, ``Diffusion policy: Visuomotor policy learning via action diffusion,'' in
+\emph{Proc. RSS}, 2023.
+
+\bibitem{flashattn}
+T.~Dao, D.~Y. Fu, S.~Ermon, A.~Rudra, and C.~R\'e, ``FlashAttention: Fast and memory-efficient exact
+attention with IO-awareness,'' in \emph{Proc. NeurIPS}, 2022.
+
+\bibitem{mqa}
+N.~Shazeer, ``Fast transformer decoding: One write-head is all you need,'' arXiv:1911.02150, 2019.
+
+\bibitem{rope}
+J.~Su \emph{et al.}, ``RoFormer: Enhanced transformer with rotary position embedding,''
+\emph{Neurocomputing}, vol.~568, 2024.
+
+\bibitem{rmsnorm}
+B.~Zhang and R.~Sennrich, ``Root mean square layer normalization,'' in \emph{Proc. NeurIPS}, 2019.
+
+\bibitem{glu}
+N.~Shazeer, ``GLU variants improve transformer,'' arXiv:2002.05202, 2020.
+
+\bibitem{hillis}
+W.~D. Hillis and G.~L. Steele, ``Data parallel algorithms,'' \emph{Commun. ACM}, vol.~29, no.~12,
+pp.~1170--1183, 1986.
+
+\end{thebibliography}
+
+\end{document}
